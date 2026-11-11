@@ -7,6 +7,7 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -15,6 +16,21 @@ jobs:
   quality:
     name: Typecheck, Test, Build & Security
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: monitor
+          POSTGRES_PASSWORD: monitor
+          POSTGRES_DB: monitoring_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U monitor -d monitoring_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://monitor:monitor@127.0.0.1:5432/monitoring_ci?schema=public
 
     steps:
       - name: Checkout repository
@@ -43,3 +59,24 @@ jobs:
 
       - name: Security audit
         run: npm audit --audit-level=moderate
+
+      - name: Apply test database migrations
+        run: npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+        working-directory: apps/web
+
+      - name: Browser tests against API and PostgreSQL
+        run: npm run test:e2e -w @monitor/web
+
+      - name: Save browser failure traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: apps/web/test-results
+          retention-days: 7
+
+      - name: Check production container build
+        run: docker build --target web -t pulseboard-web:ci .

@@ -1,0 +1,155 @@
+{
+  "measuredAt": "2026-11-02T13:08:41.610Z",
+  "environment": {
+    "node": "v24.15.0",
+    "os": "win32 10.0.22000",
+    "cpu": "Intel(R) Core(TM) i5-5200U CPU @ 2.20GHz",
+    "logicalCPUs": 4,
+    "postgres": "PostgreSQL 16.15 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit",
+    "prisma": "6.19.3"
+  },
+  "dataset": {
+    "services": 10,
+    "initialRequestLogs": 10000,
+    "schemaIsolation": true
+  },
+  "notes": [
+    "Local loopback HTTP; client and API share a host.",
+    "Closed-loop load, concurrency 10; not a production capacity or improvement claim.",
+    "GET workloads precede ingestion, which adds 550 rows including warmup."
+  ],
+  "results": [
+    {
+      "path": "/api/health",
+      "method": "GET",
+      "samples": 500,
+      "concurrency": 10,
+      "warmup": 50,
+      "elapsedMs": 1531.277,
+      "requestsPerSecond": 326.52,
+      "p50Ms": 28.562,
+      "p95Ms": 52.868,
+      "p99Ms": 58.028,
+      "maxMs": 89.566,
+      "errors": 0
+    },
+    {
+      "path": "/api/services",
+      "method": "GET",
+      "samples": 500,
+      "concurrency": 10,
+      "warmup": 50,
+      "elapsedMs": 2286.073,
+      "requestsPerSecond": 218.72,
+      "p50Ms": 30.954,
+      "p95Ms": 101.262,
+      "p99Ms": 202.49,
+      "maxMs": 1282.258,
+      "errors": 0
+    },
+    {
+      "path": "/api/overview",
+      "method": "GET",
+      "samples": 500,
+      "concurrency": 10,
+      "warmup": 50,
+      "elapsedMs": 16427.987,
+      "requestsPerSecond": 30.44,
+      "p50Ms": 259.25,
+      "p95Ms": 785.612,
+      "p99Ms": 1061.004,
+      "maxMs": 1232.467,
+      "errors": 0
+    },
+    {
+      "path": "/api/requests",
+      "method": "POST",
+      "samples": 500,
+      "concurrency": 10,
+      "warmup": 50,
+      "elapsedMs": 23566.413,
+      "requestsPerSecond": 21.22,
+      "p50Ms": 327.791,
+      "p95Ms": 1554.381,
+      "p99Ms": 2609.007,
+      "maxMs": 3575.847,
+      "errors": 0
+    }
+  ],
+  "queryPlan": [
+    {
+      "QUERY PLAN": [
+        {
+          "Plan": {
+            "Node Type": "Limit",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Startup Cost": 0.28,
+            "Total Cost": 12.53,
+            "Plan Rows": 100,
+            "Plan Width": 144,
+            "Actual Startup Time": 0.045,
+            "Actual Total Time": 0.096,
+            "Actual Rows": 100,
+            "Actual Loops": 1,
+            "Shared Hit Blocks": 4,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Plans": [
+              {
+                "Node Type": "Index Scan",
+                "Parent Relationship": "Outer",
+                "Parallel Aware": false,
+                "Async Capable": false,
+                "Scan Direction": "Backward",
+                "Index Name": "RequestLog_createdAt_idx",
+                "Relation Name": "RequestLog",
+                "Alias": "RequestLog",
+                "Startup Cost": 0.28,
+                "Total Cost": 656.65,
+                "Plan Rows": 5358,
+                "Plan Width": 144,
+                "Actual Startup Time": 0.043,
+                "Actual Total Time": 0.077,
+                "Actual Rows": 100,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 4,
+                "Shared Read Blocks": 0,
+                "Shared Dirtied Blocks": 0,
+                "Shared Written Blocks": 0,
+                "Local Hit Blocks": 0,
+                "Local Read Blocks": 0,
+                "Local Dirtied Blocks": 0,
+                "Local Written Blocks": 0,
+                "Temp Read Blocks": 0,
+                "Temp Written Blocks": 0
+              }
+            ]
+          },
+          "Planning": {
+            "Shared Hit Blocks": 30,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0
+          },
+          "Planning Time": 1.249,
+          "Triggers": [],
+          "Execution Time": 0.176
+        }
+      ]
+    }
+  ]
+}

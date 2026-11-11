@@ -7,11 +7,23 @@ datasource db {
 }
 model Service {
   id        String   @id @default(cuid())
-  name      String   @unique
+  name      String
   endpoint  String
-  status    String   @default("healthy")
+  status    String   @default("unknown")
+  ownerId   String?
+  owner     User?    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  ingestionKeyHash String? @unique
+  monitoringEnabled Boolean @default(false)
+  intervalSeconds Int @default(60)
+  latencyThresholdMs Int @default(1000)
+  lastCheckedAt DateTime?
+  nextCheckAt DateTime @default(now())
+  incidents Incident[]
   createdAt DateTime @default(now())
   requests  RequestLog[]
+  @@index([ownerId, createdAt])
+  @@unique([ownerId, name])
+  @@index([monitoringEnabled, nextCheckAt])
 }
 model RequestLog {
   id         String   @id @default(cuid())
@@ -24,4 +36,34 @@ model RequestLog {
   createdAt  DateTime @default(now())
   @@index([createdAt])
   @@index([serviceId, createdAt])
+}
+
+model User {
+  id String @id @default(cuid())
+  email String @unique
+  passwordHash String
+  createdAt DateTime @default(now())
+  services Service[]
+  sessions Session[]
+}
+
+model Session {
+  tokenHash String @id
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  @@index([expiresAt])
+}
+
+model Incident {
+  id String @id @default(cuid())
+  serviceId String
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  kind String
+  message String
+  openedAt DateTime @default(now())
+  resolvedAt DateTime?
+  acknowledgedAt DateTime?
+  @@index([serviceId, openedAt])
+  @@index([resolvedAt, openedAt])
 }

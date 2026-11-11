@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "node ../../scripts/e2e.mjs"
   },
   "dependencies": {
     "@monitor/sdk": "file:../../packages/monitoring-sdk",

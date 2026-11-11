@@ -2,6 +2,10 @@
 
 No performance improvement is claimed until benchmarked.
 
+A measured local baseline and repeatable `npm run benchmark` runner are now available.
+See [2 November 2026 verification](verification-2026-11-02.md) for environment,
+workload, latency, throughput, raw results, and limitations. No improvement comparison has been made.
+
 1. Record the database size and query under test.
 2. Run EXPLAIN (ANALYZE, BUFFERS) for the selected query.
 3. Record p95 and p99 API latency over the same workload.

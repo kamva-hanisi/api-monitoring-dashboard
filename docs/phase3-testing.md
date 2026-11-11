@@ -1,31 +1,11 @@
-# Phase 3 testing and benchmarking
+# Testing and benchmarking
 
-## Tests
+Run npm run typecheck, npm test, and npm run build from the repository root. Unit tests cover SDK cancellation/retries, credential hashing, private-target rejection, monitoring incidents/recovery/leases, HTTP authorization contracts, and frontend sign-in/failure behavior.
 
-Run `npm run typecheck`, `npm test`, and `npm run build` from the repository root.
+Run npm run test:e2e -w @monitor/web with a local PostgreSQL database available. The runner reads TEST_DATABASE_URL or the development DATABASE_URL, creates a unique schema, deploys migrations, seeds two accounts, builds SDK/API, starts API/Vite, and cleans up the schema after testing. It rejects remote database hosts. Tests exercise service creation/editing/deletion, real ingestion, filters, incidents, acknowledgement, session revocation, account isolation, key rotation/revocation, duplicate names, pagination, readiness, and cascade deletion. Test-only private endpoint checks must be rejected without reaching private infrastructure.
 
-API HTTP integration tests use Supertest with **mocked Prisma persistence**; they do not verify PostgreSQL itself.
+The browser tests do not depend on live third-party services. Monitor success/recovery and latency transitions are tested with controlled probes. Production DNS/TLS/network behavior still needs a smoke test on the chosen deployment host.
 
-For browser tests, start Docker and the API (`npm run dev` in the root), then:
+Run npm run benchmark for authenticated loopback measurements in a separate generated schema. It seeds 10 services and 10,000 logs in the selected 24-hour range, disables the worker, and measures four endpoints with 100 samples plus 10 warmups at concurrency 10. Security rate limits remain enabled. Reports include environment, sorted request samples, percentiles, throughput, and EXPLAIN ANALYZE output. Run separately from tests/builds when comparing results. The original unauthenticated 500-sample baseline is a different workload and is not directly comparable.
 
-```bash
-npx playwright install chromium
-npm run test:e2e -w @monitor/web
-```
-
-The browser smoke test checks dashboard rendering. Add real service creation and monitoring journeys before claiming comprehensive E2E coverage.
-
-## Database performance benchmarks
-
-Run this against your **local development database only**, with a repeatable dataset:
-
-```sql
-EXPLAIN (ANALYZE, BUFFERS)
-SELECT * FROM "RequestLog" ORDER BY "createdAt" DESC LIMIT 100;
-```
-
-Capture execution time, row count, PostgreSQL version, and index usage. Compare under identical load and dataset conditions before and after any change. **No improvement has been measured or claimed.**
-
-## CI
-
-The GitHub Actions workflow runs type checks, unit/API tests and builds. Browser tests are not part of CI yet; they need an API and database test environment.
+CI supplies PostgreSQL 16 and Chromium and runs these checks. The release workflow calls CI before publishing immutable image tags. Remote Actions and actual deployment are separate from local verification; both need their own successful runs.
