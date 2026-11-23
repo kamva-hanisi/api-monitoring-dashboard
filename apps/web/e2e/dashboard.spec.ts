@@ -1,6 +1,21 @@
 import { test, expect } from '@playwright/test';
 const API = 'http://127.0.0.1:4400';
 const credentials = () => ({ email: process.env.E2E_EMAIL!, password: process.env.E2E_PASSWORD! });
+test('self-service sign-up creates a session, then permits sign-in again', async ({ page }) => {
+  const email = `signup-${Date.now()}@pulseboard.local`;
+  const password = 'correct horse battery staple';
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Create an account' }).click();
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByRole('heading', { name: 'API Overview' })).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).first().click();
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'API Overview' })).toBeVisible();
+});
 test('service lifecycle, real ingestion, filters, alerts, and session logout', async ({ page, request }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('Email', { exact: true }).fill(credentials().email);

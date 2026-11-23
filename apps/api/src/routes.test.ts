@@ -3,7 +3,7 @@ import request from 'supertest';
 const { mock, identity } = vi.hoisted(() => ({ identity: { id: 'owner-1' as string | null }, mock: {
   service: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), findMany: vi.fn(), count: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
   requestLog: { create: vi.fn(), findMany: vi.fn() }, incident: { count: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
-  user: { findUnique: vi.fn() }, session: { findUnique: vi.fn(), create: vi.fn(), deleteMany: vi.fn() }, $queryRaw: vi.fn()
+  user: { findUnique: vi.fn(), create: vi.fn() }, session: { findUnique: vi.fn(), create: vi.fn(), deleteMany: vi.fn() }, $queryRaw: vi.fn()
 } }));
 vi.mock('./db.js', () => ({ prisma: mock }));
 vi.mock('./auth.js', async importOriginal => {
@@ -26,6 +26,19 @@ describe('API HTTP contracts', () => {
   it('requires authentication on read endpoints and metrics', async () => {
     identity.id = null;
     for (const path of ['/api/services', '/api/overview', '/api/requests', '/api/incidents', '/metrics']) expect((await request(app).get(path)).status).toBe(401);
+  });
+  it('creates a signed-in self-service account with a strong password', async () => {
+    mock.user.create.mockResolvedValue({ id: 'new-user', email: 'new@example.com' });
+    const response = await request(app).post('/api/auth/signup').send({ email: 'New@example.com', password: 'correct horse battery staple' });
+    expect(response.status).toBe(201);
+    expect(response.body).toEqual({ email: 'new@example.com' });
+    expect(response.headers['set-cookie'][0]).toContain('pulseboard_session=');
+    expect(mock.user.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ email: 'new@example.com' }) }));
+  });
+  it('refuses weak self-service passwords before persistence', async () => {
+    const response = await request(app).post('/api/auth/signup').send({ email: 'new@example.com', password: 'too-short' });
+    expect(response.status).toBe(400);
+    expect(mock.user.create).not.toHaveBeenCalled();
   });
   it.each(['invalid', 'javascript:alert(1)', 'file:///etc/passwd', 'https://user:secret@example.com'])('rejects unsafe endpoint %s', async endpoint => {
     expect((await request(app).post('/api/services').send({ name: 'Payments', endpoint })).status).toBe(400);

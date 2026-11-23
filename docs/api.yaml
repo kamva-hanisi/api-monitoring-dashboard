@@ -75,6 +75,32 @@ paths:
         '200': { description: Signed in; Set-Cookie contains an opaque HttpOnly session }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /api/auth/config:
+    get:
+      security: []
+      summary: Read public authentication feature availability
+      responses:
+        '200': { description: Object containing signupEnabled }
+  /api/auth/signup:
+    post:
+      security: []
+      summary: Create an account and an eight-hour session when sign-up is enabled
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 12, maxLength: 256 }
+      responses:
+        '201': { description: Account created; Set-Cookie contains an opaque HttpOnly session }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '403': { description: Sign-up disabled }
+        '409': { description: Account already exists }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api/auth/logout:
     post:
       security: []

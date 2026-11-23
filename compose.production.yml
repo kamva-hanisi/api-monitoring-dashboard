@@ -35,9 +35,11 @@ services:
       WEB_ORIGIN: https://${DOMAIN:?Set DOMAIN}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ALLOW_SIGNUP: ${ALLOW_SIGNUP:-false}
       CLAIM_LEGACY_SERVICES: ${CLAIM_LEGACY_SERVICES:-false}
       RETENTION_DAYS: ${RETENTION_DAYS:-30}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

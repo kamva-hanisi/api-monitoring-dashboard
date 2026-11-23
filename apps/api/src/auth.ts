@@ -45,3 +45,8 @@ export async function provisionUser(email: string, password: string) {
   const passwordHash = await hashPassword(password);
   return prisma.user.upsert({ where: { email: email.toLowerCase() }, update: { passwordHash }, create: { email: email.toLowerCase(), passwordHash } });
 }
+
+export async function registerUser(email: string, password: string) {
+  if (!email.includes('@') || password.length < 12 || password.length > 256) throw new Error('Use a valid email and a password of 12–256 characters');
+  return prisma.user.create({ data: { email: email.toLowerCase(), passwordHash: await hashPassword(password) } });
+}

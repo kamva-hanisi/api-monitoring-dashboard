@@ -24,6 +24,8 @@ const defaultForm = { name: '', endpoint: '', monitoringEnabled: false, interval
 export default function App() {
   const [user, setUser] = useState<string | null>(null);
   const [checking, setChecking] = useState(true);
+  const [signupEnabled, setSignupEnabled] = useState(false);
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [view, setView] = useState<View>('Overview');
@@ -50,7 +52,10 @@ export default function App() {
   const [newKey, setNewKey] = useState<string | null>(null);
   useEffect(() => {
     const controller = new AbortController();
-    api<{ email: string }>('/api/auth/me', { signal: controller.signal }).then(result => setUser(result.email)).catch(() => {}).finally(() => { if (!controller.signal.aborted) setChecking(false); });
+    void Promise.all([
+      api<{ email: string }>('/api/auth/me', { signal: controller.signal }).then(result => setUser(result.email)).catch(() => {}),
+      api<{ signupEnabled: boolean }>('/api/auth/config', { signal: controller.signal }).then(result => setSignupEnabled(result.signupEnabled)).catch(() => {})
+    ]).finally(() => { if (!controller.signal.aborted) setChecking(false); });
     return () => controller.abort();
   }, []);
   useEffect(() => {
@@ -86,6 +91,13 @@ export default function App() {
     try { const result = await api<{ email: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }); setUser(result.email); setPassword(''); }
     catch (e) { setError((e as Error).message); } finally { setSaving(false); }
   }
+  async function signup(event: FormEvent) {
+    event.preventDefault(); setSaving(true); setError('');
+    try {
+      const result = await api<{ email: string }>('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, password }) });
+      setUser(result.email); setPassword('');
+    } catch (e) { setError((e as Error).message); } finally { setSaving(false); }
+  }
   async function logout() {
     try { await api('/api/auth/logout', { method: 'POST', body: '{}' }); setUser(null); setOverview(null); setServices(emptyPage); setOptions([]); setLogs(emptyPage); setIncidents(emptyPage); setNewKey(null); setMonitorId(''); setConnected(false); setError(''); }
     catch (e) { setError((e as Error).message); }
@@ -103,7 +115,7 @@ export default function App() {
   }
   function navigate(next: View) { setView(next); setCursor(''); setSearch(''); setNotice(''); }
   if (checking) return <main className="login"><p>Checking session…</p></main>;
-  if (!user) return <main className="login"><form className="panel login-form" onSubmit={event => void login(event)}><h1>Pulseboard</h1><p>Sign in to your monitoring workspace.</p>{error && <p role="alert" className="bad">{error}</p>}<label>Email<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)}/></label><label>Password<input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)}/></label><button className="primary" disabled={saving}>{saving ? 'Signing in…' : 'Sign in'}</button></form></main>;
+  if (!user) return <main className="login"><form className="panel login-form" onSubmit={event => void (authMode === 'signin' ? login(event) : signup(event))}><h1>Pulseboard</h1><p>{authMode === 'signin' ? 'Sign in to your monitoring workspace.' : 'Create your monitoring workspace.'}</p>{error && <p role="alert" className="bad">{error}</p>}<label>Email<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)}/></label><label>Password<input type="password" autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} minLength={authMode === 'signup' ? 12 : undefined} required value={password} onChange={e => setPassword(e.target.value)}/></label>{authMode === 'signup' && <p className="auth-help">Use at least 12 characters. You will be signed in immediately.</p>}<button className="primary" disabled={saving}>{saving ? 'Please wait…' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button>{signupEnabled && <button type="button" className="auth-switch" onClick={() => { setAuthMode(mode => mode === 'signin' ? 'signup' : 'signin'); setError(''); setPassword(''); }}>{authMode === 'signin' ? 'Create an account' : 'Already have an account? Sign in'}</button>}</form></main>;
   const currentPage = view === 'Services' ? services : view === 'Request logs' ? logs : incidents;
   return <div className="shell"><aside className="sidebar"><div className="brand">pulseboard.</div><nav aria-label="Main navigation">{(['Overview', 'Services', 'Request logs', 'Incidents'] as View[]).map(item => <button key={item} className={`nav-item ${item === view ? 'selected' : ''}`} onClick={() => navigate(item)}>{item}</button>)}</nav><div className="sidebar-bottom">{user}<button onClick={() => void logout()}>Sign out</button></div></aside><main className="main">
     <header className="topbar"><strong>{view}</strong><div className="top-right"><span role="status" className={connected ? 'good' : 'bad'}>{connected ? 'Connected to API' : busy ? 'Connecting…' : 'API unavailable'}</span><button onClick={reload} disabled={busy}>Refresh data</button></div></header>

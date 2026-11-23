@@ -3,6 +3,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
 import { prisma } from './db.js';
+import { deliverPendingNotifications, webhookEnabled } from './notifications.js';
 export function isPublicIPv4(address: string) {
   if (isIP(address) !== 4) return false;
   const [a, b, c] = address.split('.').map(Number);
@@ -59,9 +60,15 @@ export async function checkService(id: string, checker = probe) {
     await tx.service.update({ where: { id }, data: { status, lastCheckedAt: new Date() } });
     const kind = down ? 'downtime' : slow ? 'latency' : null;
     const open = await tx.incident.findMany({ where: { serviceId: id, resolvedAt: null } });
-    for (const incident of open) if (incident.kind !== kind) await tx.incident.update({ where: { id: incident.id }, data: { resolvedAt: new Date() } });
+    for (const incident of open) {
+      if (incident.kind !== kind) {
+        await tx.incident.update({ where: { id: incident.id }, data: { resolvedAt: new Date() } });
+        if (webhookEnabled()) await tx.notificationDelivery.create({ data: { incidentId: incident.id, event: 'resolved' } });
+      }
+    }
     if (kind && !open.some(incident => incident.kind === kind)) {
-      await tx.incident.create({ data: { serviceId: id, kind, message: down ? `Endpoint check failed (HTTP ${result.statusCode || 'unavailable'})` : `Latency exceeded ${service.latencyThresholdMs} ms` } });
+      const incident = await tx.incident.create({ data: { serviceId: id, kind, message: down ? `Endpoint check failed (HTTP ${result.statusCode || 'unavailable'})` : `Latency exceeded ${service.latencyThresholdMs} ms` } });
+      if (webhookEnabled()) await tx.notificationDelivery.create({ data: { incidentId: incident.id, event: 'opened' } });
     }
   });
   return true;
@@ -77,6 +84,7 @@ export function startWorker() {
     try {
       const due = await prisma.service.findMany({ where: { monitoringEnabled: true, ownerId: { not: null }, nextCheckAt: { lte: new Date() } }, take: 20, orderBy: { nextCheckAt: 'asc' }, select: { id: true } });
       for (let i = 0; i < due.length; i += 4) await Promise.all(due.slice(i, i + 4).map(service => checkService(service.id).catch(() => console.error(JSON.stringify({ event: 'monitor_check_failed', serviceId: service.id })))));
+      await deliverPendingNotifications().catch(() => console.error(JSON.stringify({ event: 'notification_worker_failed' })));
       if (Date.now() - lastCleanup > 3600000) {
         const days = Math.min(365, Math.max(1, Number(process.env.RETENTION_DAYS) || 30));
         const cutoff = new Date(Date.now() - days * 86400000);

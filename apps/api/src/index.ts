@@ -6,7 +6,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import client from 'prom-client';
 import { prisma } from './db.js';
-import { authenticate, digest, matchesToken, requireUser, sessionCookie, sessionToken, verifyPassword } from './auth.js';
+import { authenticate, digest, matchesToken, registerUser, requireUser, sessionCookie, sessionToken, verifyPassword } from './auth.js';
 import { originProtection, rateLimit } from './security.js';
 import { checkService } from './monitor.js';
 
@@ -37,6 +37,14 @@ app.get('/api/ready', async (_req, res) => {
   catch { res.status(503).json({ status: 'unavailable' }); }
 });
 const loginSchema = z.object({ email: z.string().email().max(254).transform(v => v.toLowerCase()), password: z.string().min(1).max(256) });
+const signupSchema = z.object({ email: z.string().email().max(254).transform(v => v.toLowerCase()), password: z.string().min(12).max(256) });
+const signupEnabled = () => process.env.ALLOW_SIGNUP === 'true' || process.env.NODE_ENV !== 'production';
+async function createSession(userId: string, res: express.Response) {
+  const token = randomBytes(32).toString('hex');
+  await prisma.session.create({ data: { tokenHash: digest(token), userId, expiresAt: new Date(Date.now() + 28800000) } });
+  res.set('Set-Cookie', sessionCookie(token));
+}
+app.get('/api/auth/config', (_req, res) => res.json({ signupEnabled: signupEnabled() }));
 app.post('/api/auth/login', rateLimit(10, 900000), async (req, res, next) => {
   try {
     const data = loginSchema.safeParse(req.body);
@@ -45,9 +53,17 @@ app.post('/api/auth/login', rateLimit(10, 900000), async (req, res, next) => {
     // Always do a password derivation, including unknown accounts.
     const valid = await verifyPassword(data.data.password, user?.passwordHash ?? `${'0'.repeat(32)}:${'0'.repeat(128)}`);
     if (!user || !valid) { res.status(401).json({ error: 'Invalid email or password' }); return; }
-    const token = randomBytes(32).toString('hex');
-    await prisma.session.create({ data: { tokenHash: digest(token), userId: user.id, expiresAt: new Date(Date.now() + 28800000) } });
-    res.set('Set-Cookie', sessionCookie(token)); res.json({ email: user.email });
+    await createSession(user.id, res); res.json({ email: user.email });
+  } catch (error) { next(error); }
+});
+app.post('/api/auth/signup', rateLimit(5, 900000), async (req, res, next) => {
+  try {
+    if (!signupEnabled()) { res.status(403).json({ error: 'Sign-up is not enabled' }); return; }
+    const data = signupSchema.safeParse(req.body);
+    if (!data.success) { res.status(400).json({ error: 'Use a valid email and a password of 12–256 characters' }); return; }
+    const user = await registerUser(data.data.email, data.data.password);
+    await createSession(user.id, res);
+    res.status(201).json({ email: user.email });
   } catch (error) { next(error); }
 });
 app.post('/api/auth/logout', async (req, res, next) => {

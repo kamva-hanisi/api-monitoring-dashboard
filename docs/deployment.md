@@ -4,7 +4,7 @@
 
 Use a Linux host with Docker Compose, persistent storage, and DNS pointing your chosen domain at the host. Allow inbound TCP 80/443. Keep PostgreSQL and the API off public host ports; only Caddy publishes ports.
 
-Copy deploy/production.env.example to .env.production on the host. Set a strong database password, matching URL-encoded DATABASE_URL (hostname db), DOMAIN, administrator email/password, and optional METRICS_TOKEN (32+ random characters). Restrict the env file to its operator. Never commit it.
+Copy deploy/production.env.example to .env.production on the host. Set a strong database password, matching URL-encoded DATABASE_URL (hostname db), DOMAIN, administrator email/password, and optional METRICS_TOKEN (32+ random characters). Set ALLOW_SIGNUP=true only if you intend to accept public registrations. ALERT_WEBHOOK_URL is an optional public HTTPS endpoint for incident-opened/resolved JSON events, suitable for a Slack, Teams, PagerDuty, or custom relay integration. Restrict the env file to its operator. Never commit it.
 
 For a source build:
 

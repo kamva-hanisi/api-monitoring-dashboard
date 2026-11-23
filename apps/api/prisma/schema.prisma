@@ -64,6 +64,22 @@ model Incident {
   openedAt DateTime @default(now())
   resolvedAt DateTime?
   acknowledgedAt DateTime?
+  deliveries NotificationDelivery[]
   @@index([serviceId, openedAt])
   @@index([resolvedAt, openedAt])
+}
+
+model NotificationDelivery {
+  id String @id @default(cuid())
+  incidentId String
+  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  event String
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  lockUntil DateTime?
+  deliveredAt DateTime?
+  lastError String?
+  createdAt DateTime @default(now())
+  @@index([deliveredAt, nextAttemptAt])
+  @@index([lockUntil])
 }
