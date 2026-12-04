@@ -34,6 +34,7 @@ components:
         monitoringEnabled: { type: boolean, default: false }
         intervalSeconds: { type: integer, minimum: 30, maximum: 86400, default: 60 }
         latencyThresholdMs: { type: integer, minimum: 50, maximum: 60000, default: 1000 }
+        availabilityTargetBps: { type: integer, minimum: 1, maximum: 10000, default: 9990, description: Basis points of successful endpoint checks }
     MetricInput:
       type: object
       required: [serviceId, method, path, statusCode, durationMs]
@@ -150,6 +151,7 @@ paths:
                 monitoringEnabled: { type: boolean }
                 intervalSeconds: { type: integer, minimum: 30, maximum: 86400 }
                 latencyThresholdMs: { type: integer, minimum: 50, maximum: 60000 }
+                availabilityTargetBps: { type: integer, minimum: 1, maximum: 10000 }
       responses:
         '200': { description: Service updated }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -213,6 +215,18 @@ paths:
         - { $ref: '#/components/parameters/range' }
       responses:
         '200': { description: 'services, totalRequests, failedRequests, errorRate, avgLatencyMs, recentP95Ms, recentP99Ms, percentileWindow, uptimePercent (null without checks), openIncidents, recent, chart' }
+  /api/reliability:
+    get:
+      summary: Per-service availability targets and endpoint check counts
+      parameters:
+        - { $ref: '#/components/parameters/cursor' }
+        - { $ref: '#/components/parameters/limit' }
+        - { $ref: '#/components/parameters/serviceId' }
+        - { $ref: '#/components/parameters/range' }
+      responses:
+        '200': { description: 'Paginated items with id, name, monitoringEnabled, availabilityTargetBps, totalChecks, and failedChecks, plus nextCursor' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /api/incidents:
     get:
       summary: Owned incident history

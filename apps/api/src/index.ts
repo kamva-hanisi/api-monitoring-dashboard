@@ -80,11 +80,12 @@ app.get('/api/auth/me', requireUser, async (_req, res, next) => {
 const endpointSchema = z.string().url().max(500).refine(value => {
   try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password; } catch { return false; }
 }, 'Use HTTP(S) without embedded credentials');
+const availabilityTargetSchema = z.number().int().min(1).max(10000);
 const serviceSchema = z.object({ name: z.string().trim().min(2).max(80), endpoint: endpointSchema,
-  monitoringEnabled: z.boolean().default(false), intervalSeconds: z.number().int().min(30).max(86400).default(60), latencyThresholdMs: z.number().int().min(50).max(60000).default(1000) });
+  monitoringEnabled: z.boolean().default(false), intervalSeconds: z.number().int().min(30).max(86400).default(60), latencyThresholdMs: z.number().int().min(50).max(60000).default(1000), availabilityTargetBps: availabilityTargetSchema.optional() });
 const updateServiceSchema = z.object({ name: serviceSchema.shape.name.optional(), endpoint: endpointSchema.optional(),
-  monitoringEnabled: z.boolean().optional(), intervalSeconds: z.number().int().min(30).max(86400).optional(), latencyThresholdMs: z.number().int().min(50).max(60000).optional() });
-const serviceSelect = { id: true, name: true, endpoint: true, status: true, createdAt: true, monitoringEnabled: true, intervalSeconds: true, latencyThresholdMs: true, lastCheckedAt: true } as const;
+  monitoringEnabled: z.boolean().optional(), intervalSeconds: z.number().int().min(30).max(86400).optional(), latencyThresholdMs: z.number().int().min(50).max(60000).optional(), availabilityTargetBps: availabilityTargetSchema.optional() });
+const serviceSelect = { id: true, name: true, endpoint: true, status: true, createdAt: true, monitoringEnabled: true, intervalSeconds: true, latencyThresholdMs: true, availabilityTargetBps: true, lastCheckedAt: true } as const;
 const pageSchema = z.object({ cursor: z.string().max(100).optional(), search: z.string().max(100).default(''), limit: z.coerce.number().int().min(1).max(100).default(25) });
 const windowSchema = z.object({ range: z.enum(['1h', '24h', '7d', '30d']).default('24h'), serviceId: z.string().max(100).optional() });
 function windowStart(range: string) { return new Date(Date.now() - ({ '1h': 3600000, '24h': 86400000, '7d': 604800000, '30d': 2592000000 }[range] ?? 86400000)); }
@@ -204,6 +205,34 @@ app.get('/api/overview', async (req, res, next) => {
     res.json({ services, totalRequests: t.total, failedRequests: t.failed, errorRate: t.total ? Math.round(t.failed / t.total * 10000) / 100 : 0,
       avgLatencyMs: Math.round(t.avg ?? 0), recentP95Ms: Math.round(t.p95 ?? 0), recentP99Ms: Math.round(t.p99 ?? 0), percentileWindow: range,
       uptimePercent: t.checks ? Math.round(t.healthyChecks / t.checks * 10000) / 100 : null, openIncidents, recent, chart });
+  } catch (error) { next(error); }
+});
+app.get('/api/reliability', async (req, res, next) => {
+  try {
+    const parsed = pageSchema.merge(windowSchema).safeParse(req.query);
+    if (!parsed.success) { res.status(400).json({ error: 'Invalid reliability filters' }); return; }
+    const { cursor, limit, range, serviceId } = parsed.data;
+    const rows = await prisma.$queryRaw<Array<{
+      id: string; name: string; monitoringEnabled: boolean; availabilityTargetBps: number; totalChecks: number; failedChecks: number;
+    }>>(Prisma.sql`
+      WITH selected AS (
+        SELECT id, name, "monitoringEnabled", "availabilityTargetBps"
+        FROM "Service"
+        WHERE "ownerId" = ${String(res.locals.userId)}
+          ${serviceId ? Prisma.sql`AND id = ${serviceId}` : Prisma.empty}
+          ${cursor ? Prisma.sql`AND id > ${cursor}` : Prisma.empty}
+        ORDER BY id
+        LIMIT ${limit + 1}
+      )
+      SELECT s.id, s.name, s."monitoringEnabled", s."availabilityTargetBps",
+        COUNT(r.id)::int AS "totalChecks",
+        COUNT(*) FILTER (WHERE r."statusCode" NOT BETWEEN 200 AND 399)::int AS "failedChecks"
+      FROM selected s
+      LEFT JOIN "RequestLog" r ON r."serviceId" = s.id AND r.method = 'CHECK' AND r."createdAt" >= ${windowStart(range)}
+      GROUP BY s.id, s.name, s."monitoringEnabled", s."availabilityTargetBps"
+      ORDER BY s.id
+    `);
+    res.json({ items: rows.slice(0, limit), nextCursor: rows.length > limit ? rows[limit - 1].id : null });
   } catch (error) { next(error); }
 });
 app.get('/api/incidents', async (req, res, next) => {

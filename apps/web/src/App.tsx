@@ -1,20 +1,27 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Activity, CalendarDays, ChartNoAxesCombined, ChevronDown, CircleAlert, CircleCheck, FlaskConical, Layers3, LogOut, Plus, RefreshCw, Search, Server, X } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Activity, CalendarDays, ChartNoAxesCombined, ChevronDown, CircleAlert, CircleCheck, Download, FlaskConical, Layers3, LogOut, Pause, Play, Plus, RefreshCw, Search, Server, X } from 'lucide-react';
 import { createDemoRequest, demoEmail } from './demo';
+import ReliabilityReport from './ReliabilityReport';
+import { exportLimit, exportRequests } from './request-export';
 import { AuthArtwork, Badge, Brand, connectionIcons, Dialog, Empty, IncidentTable, KeyContent, OverviewStats, ServiceHealth, serviceState, workspaceIcons } from './WorkspaceUi';
-import { api, ApiError, defaultForm, emptyPage, formatDate, formatNumber, ranges, type Incident, type Overview, type Page, type Range, type RequestLog, type Service } from './workspace';
+import { api, ApiError, defaultForm, emptyPage, formatDate, formatNumber, ranges, type Incident, type Overview, type Page, type Range, type ReliabilityService, type RequestLog, type Service } from './workspace';
 import type { ChartMetric } from './LatencyChart';
 
 const LatencyChart = lazy(() => import('./LatencyChart'));
-const views = ['Overview', 'Services', 'Request logs', 'Incidents'] as const;
+const views = ['Overview', 'Services', 'Reliability', 'Request logs', 'Incidents'] as const;
 type View = (typeof views)[number];
 const descriptions: Record<View, string> = {
   Overview: 'Track API performance, availability, and incidents.',
   Services: 'Manage endpoints, scheduled checks, and ingestion keys.',
+  Reliability: 'Track availability targets and error budgets across your services.',
   'Request logs': 'Inspect response codes, timing, and endpoint check results.',
   Incidents: 'Review alerts, acknowledge issues, and track recoveries.',
 };
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Try again.';
+
+function logQuery(range: Range, serviceId: string, search: string, status: string, cursor?: string) {
+  return new URLSearchParams({ range, search, status, ...(serviceId ? { serviceId } : {}), ...(cursor ? { cursor } : {}) });
+}
 
 export default function App() {
   const [demo, setDemo] = useState(() => new URLSearchParams(window.location.search).get('demo') === '1' ? createDemoRequest() : null);
@@ -30,14 +37,19 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const exportController = useRef<AbortController | null>(null);
   const [connected, setConnected] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [services, setServices] = useState<Page<Service>>(emptyPage);
   const [options, setOptions] = useState<Service[]>([]);
   const [logs, setLogs] = useState<Page<RequestLog>>(emptyPage);
+  const [reliability, setReliability] = useState<Page<ReliabilityService>>(emptyPage);
   const [incidents, setIncidents] = useState<Page<Incident>>(emptyPage);
   const [range, setRange] = useState<Range>('24h');
+  const [reportRange, setReportRange] = useState<Range>('30d');
   const [serviceId, setServiceId] = useState('');
   const [search, setSearch] = useState('');
   const [requestStatus, setRequestStatus] = useState('all');
@@ -47,6 +59,8 @@ export default function App() {
   const [monitorId, setMonitorId] = useState('');
   const [metric, setMetric] = useState<ChartMetric>('latency');
   const [editing, setEditing] = useState<Service | null>(null);
+  const [target, setTarget] = useState<ReliabilityService | null>(null);
+  const [targetPercent, setTargetPercent] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(defaultForm);
   const [newKey, setNewKey] = useState<string | null>(null);
@@ -55,6 +69,14 @@ export default function App() {
   const account = demo ? demoEmail : user;
   const cursor = cursors.at(-1);
   const reload = () => setRefresh(value => value + 1);
+
+  useEffect(() => () => exportController.current?.abort(), []);
+
+  useEffect(() => {
+    if (!account || demo || paused || busy) return;
+    const timer = setTimeout(() => setRefresh(value => value + 1), 15000);
+    return () => clearTimeout(timer);
+  }, [account, demo, paused, busy, lastUpdated]);
 
   useEffect(() => {
     if (demo) return;
@@ -74,9 +96,9 @@ export default function App() {
     if (!account) return;
     const controller = new AbortController();
     const init = { signal: controller.signal };
-    let timer: ReturnType<typeof setTimeout>;
     const filters = new URLSearchParams({ range, ...(serviceId ? { serviceId } : {}) });
     const paging = new URLSearchParams({ search, ...(cursor ? { cursor } : {}) });
+    const objectives = new URLSearchParams({ range: reportRange, limit: '12', ...(serviceId ? { serviceId } : {}), ...(cursor ? { cursor } : {}) });
     const alerts = new URLSearchParams({
       ...(serviceId ? { serviceId } : {}),
       ...(view === 'Overview' || openOnly ? { open: 'true' } : {}),
@@ -87,12 +109,13 @@ export default function App() {
     async function load() {
       setBusy(true);
       try {
-        const [summary, servicePage, choices, logPage, incidentPage] = await Promise.all([
+        const [summary, servicePage, choices, logPage, incidentPage, reportPage] = await Promise.all([
           view === 'Overview' ? request<Overview>('/api/overview?' + filters, init, monitorId) : null,
           view === 'Services' ? request<Page<Service>>('/api/services?' + paging, init, monitorId) : null,
           view !== 'Services' ? request<Page<Service>>('/api/services?limit=100', init) : null,
-          view === 'Request logs' ? request<Page<RequestLog>>('/api/requests?' + filters + '&' + paging + '&status=' + requestStatus, init, monitorId) : null,
+          view === 'Request logs' ? request<Page<RequestLog>>('/api/requests?' + logQuery(range, serviceId, search, requestStatus, cursor), init, monitorId) : null,
           view === 'Overview' || view === 'Incidents' ? request<Page<Incident>>('/api/incidents?' + alerts, init, view === 'Incidents' ? monitorId : '') : null,
+          view === 'Reliability' ? request<Page<ReliabilityService>>('/api/reliability?' + objectives, init, monitorId) : null,
         ]);
         if (controller.signal.aborted) return;
         if (summary) setOverview(summary);
@@ -100,25 +123,24 @@ export default function App() {
         if (choices) setOptions(choices.items);
         if (logPage) setLogs(logPage);
         if (incidentPage) setIncidents(incidentPage);
+        if (reportPage) setReliability(reportPage);
         setConnected(true);
         setLastUpdated(new Date().toISOString());
         setLoadError('');
       } catch (error) {
         if (!controller.signal.aborted) { setConnected(false); setLoadError(messageOf(error)); }
       } finally {
-        if (!controller.signal.aborted) {
-          setBusy(false);
-          if (!demo) timer = setTimeout(() => void load(), 15000);
-        }
+        if (!controller.signal.aborted) setBusy(false);
       }
     }
     void load();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [account, cursor, demo, monitorId, openOnly, range, refresh, request, requestStatus, search, serviceId, view]);
+    return () => controller.abort();
+  }, [account, cursor, monitorId, openOnly, range, refresh, reportRange, request, requestStatus, search, serviceId, view]);
 
   function resetWorkspace() {
     setView('Overview');
     setRange('24h');
+    setReportRange('30d');
     setServiceId('');
     setSearch('');
     setRequestStatus('all');
@@ -128,6 +150,7 @@ export default function App() {
     setServices(emptyPage);
     setOptions([]);
     setLogs(emptyPage);
+    setReliability(emptyPage);
     setIncidents(emptyPage);
     setConnected(false);
     setLastUpdated(null);
@@ -139,6 +162,11 @@ export default function App() {
     setMonitorId('');
     setMetric('latency');
     setBusy(false);
+    setTarget(null);
+    setPaused(false);
+    exportController.current?.abort();
+    exportController.current = null;
+    setExporting(false);
   }
 
   function startDemo() {
@@ -160,6 +188,7 @@ export default function App() {
   }
 
   async function logout() {
+    exportController.current?.abort();
     if (!demo) {
       try { await api('/api/auth/logout', { method: 'POST', body: '{}' }); }
       catch (error) {
@@ -217,6 +246,52 @@ export default function App() {
     }
   }
 
+  function openTarget(service: ReliabilityService) {
+    setActionError('');
+    setTarget(service);
+    setTargetPercent(String(service.availabilityTargetBps / 100));
+  }
+
+  function closeTarget() {
+    setTarget(null);
+    setActionError('');
+  }
+
+  async function saveTarget(event: FormEvent) {
+    event.preventDefault();
+    if (!target) return;
+    const availabilityTargetBps = Math.round(Number(targetPercent) * 100);
+    if (!Number.isInteger(availabilityTargetBps) || availabilityTargetBps < 1 || availabilityTargetBps > 10000) {
+      setActionError('Enter an availability target from 0.01% to 100%.');
+      return;
+    }
+    if (availabilityTargetBps === target.availabilityTargetBps || await mutate(
+      () => request('/api/services/' + target.id, { method: 'PATCH', body: JSON.stringify({ availabilityTargetBps }) }),
+      'Availability target updated'
+    )) closeTarget();
+  }
+
+  async function downloadRequests() {
+    if (exportController.current) return;
+    const controller = new AbortController();
+    exportController.current = controller;
+    setExporting(true);
+    setNotice('');
+    setActionError('');
+    try {
+      const { count, truncated } = await exportRequests(request, logQuery(range, serviceId, search, requestStatus), controller.signal);
+      if (!count) setNotice('No requests match these filters.');
+      else setNotice(`Exported ${truncated ? 'the latest ' : ''}${formatNumber(count)} ${count === 1 ? 'request' : 'requests'}.`);
+    } catch (error) {
+      if (!controller.signal.aborted) setActionError(messageOf(error));
+    } finally {
+      if (exportController.current === controller) {
+        exportController.current = null;
+        setExporting(false);
+      }
+    }
+  }
+
   function navigate(next: View) {
     if (next === view) return;
     setView(next);
@@ -271,7 +346,7 @@ export default function App() {
 
   const online = connected ? 'online' : loadError ? 'offline' : 'loading';
   const ConnectionIcon = connectionIcons[online];
-  const page = view === 'Services' ? services : view === 'Request logs' ? logs : incidents;
+  const page = view === 'Services' ? services : view === 'Request logs' ? logs : view === 'Reliability' ? reliability : incidents;
   const nextCursor = page.nextCursor;
   const visibleServices = serviceId ? options.filter(service => service.id === serviceId) : options;
   const currentAlerts = overview?.openIncidents;
@@ -297,6 +372,9 @@ export default function App() {
         <div className="breadcrumbs"><Layers3 size={16}/><span>Workspace</span><span className="breadcrumb-divider" aria-hidden="true">/</span><strong>{view}</strong></div>
         <div className="top-actions">
           <span role="status" className={'connection connection-' + (demo ? 'demo' : online)}>{demo ? <FlaskConical size={15}/> : <ConnectionIcon size={15}/>}<span>{demo ? 'Demo workspace' : connected ? 'Connected to API' : loadError ? 'API unavailable' : 'Connecting…'}</span></span>
+          {!demo && <button className={'button refresh-button' + (paused ? ' refresh-paused' : '')} aria-label={paused ? 'Resume live updates' : 'Pause live updates'} onClick={() => { setPaused(!paused); if (paused) reload(); }}>
+            {paused ? <Play size={15}/> : <Pause size={15}/>}<span>{paused ? 'Updates paused' : 'Live updates'}</span>
+          </button>}
           <button className="button refresh-button" onClick={reload} disabled={busy} aria-label="Refresh data"><RefreshCw size={15} className={busy ? 'spinning' : undefined}/><span>Refresh</span></button>
         </div>
       </header>
@@ -308,12 +386,13 @@ export default function App() {
         </div>
 
         {loadError && <div className="message message-error" role="alert"><CircleAlert size={19}/><span>{loadError}</span><button className="button button-small" onClick={reload}>Retry</button>{loadError.includes('Session expired') && <button className="button button-small" onClick={() => void logout()}>Sign in again</button>}</div>}
-        {actionError && !showForm && <div className="message message-error" role="alert"><CircleAlert size={19}/><span>{actionError}</span><button className="button icon-button" aria-label="Dismiss error" onClick={() => setActionError('')}><X size={16}/></button></div>}
+        {actionError && !showForm && !target && <div className="message message-error" role="alert"><CircleAlert size={19}/><span>{actionError}</span><button className="button icon-button" aria-label="Dismiss error" onClick={() => setActionError('')}><X size={16}/></button></div>}
         {notice && <div className="message message-success" role="status"><CircleCheck size={19}/><span>{notice}</span><button className="button icon-button" aria-label="Dismiss notification" onClick={() => setNotice('')}><X size={16}/></button></div>}
 
         <div className="toolbar">
           <div className="filters">
             {(view === 'Overview' || view === 'Request logs') && <SelectControl icon={CalendarDays} label="Time range" value={range} onChange={value => { setRange(value as Range); setCursors([]); }}>{Object.entries(ranges).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SelectControl>}
+            {view === 'Reliability' && <SelectControl icon={CalendarDays} label="Time range" value={reportRange} onChange={value => { setReportRange(value as Range); setCursors([]); }}>{Object.entries(ranges).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SelectControl>}
             {view !== 'Services' && <SelectControl icon={Layers3} label="Service filter" value={serviceId} onChange={value => { setServiceId(value); setCursors([]); }}><option value="">All services</option>{options.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</SelectControl>}
             {(view === 'Services' || view === 'Request logs') && <div className="filter-control search-control"><Search size={17}/><input aria-label="Search" value={search} onChange={event => { setSearch(event.target.value); setCursors([]); }} placeholder={view === 'Services' ? 'Search services' : 'Search request paths'} maxLength={100}/></div>}
             {view === 'Request logs' && <SelectControl icon={Activity} label="Request type" value={requestStatus} onChange={value => { setRequestStatus(value); setCursors([]); }}><option value="all">All requests</option><option value="errors">Errors</option><option value="checks">Endpoint checks</option></SelectControl>}
@@ -369,8 +448,12 @@ export default function App() {
           </table></div> : <Empty icon={Server} title={busy ? 'Loading services…' : search ? 'No services match your search.' : 'No services found. Add a service to get started.'}/>}
         </section>}
 
+        {view === 'Reliability' && <ReliabilityReport services={reliability.items} busy={busy} onEdit={openTarget}/>}
+
         {view === 'Request logs' && <section className="panel" aria-label="Recorded requests">
-          <header className="panel-head"><div><h2>Recorded requests</h2><p>Application telemetry and endpoint checks</p></div></header>
+          <header className="panel-head"><div><h2>Recorded requests</h2><p>Application telemetry and endpoint checks</p></div>
+            <button className="button button-quiet" onClick={() => void downloadRequests()} disabled={exporting || busy || !logs.items.length} title={`Download up to ${formatNumber(exportLimit)} matching requests`}><Download size={16}/>{exporting ? 'Exporting…' : 'Export CSV'}</button>
+          </header>
           {logs.items.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Requests table"><table>
             <thead><tr><th>Method</th><th>Path</th><th>Service</th><th>Status</th><th>Latency</th><th>Time</th></tr></thead>
             <tbody>{logs.items.map(log => <tr key={log.id}>
@@ -399,6 +482,13 @@ export default function App() {
           <label>Latency alert (ms)<input type="number" min={50} max={60000} required value={form.latencyThresholdMs} onChange={event => setForm({ ...form, latencyThresholdMs: event.target.valueAsNumber })}/></label>
         </div>
         <div className="dialog-actions"><button type="button" className="button" onClick={closeServiceForm} disabled={saving}>Cancel</button><button className="button primary" disabled={saving}>{saving ? 'Saving…' : 'Save service'}</button></div>
+      </form>
+    </Dialog>}
+    {target && <Dialog title="Edit availability target" description={'Set the percentage of successful endpoint checks expected for ' + target.name + '.'} onClose={closeTarget} busy={saving}>
+      <form className="dialog-body service-form" onSubmit={event => void saveTarget(event)}>
+        {actionError && <div className="inline-error" role="alert">{actionError}</div>}
+        <label>Availability target (%)<input autoFocus type="number" min="0.01" max="100" step="0.01" required value={targetPercent} onChange={event => setTargetPercent(event.target.value)}/></label>
+        <div className="dialog-actions"><button type="button" className="button" onClick={closeTarget} disabled={saving}>Cancel</button><button className="button primary" disabled={saving}>{saving ? 'Saving…' : 'Save target'}</button></div>
       </form>
     </Dialog>}
     {newKey && <Dialog title="Save your ingestion key" description={demo ? 'Sample key for previewing the rotation workflow.' : 'This key is shown once. Store it somewhere secure.'} onClose={() => setNewKey(null)}>

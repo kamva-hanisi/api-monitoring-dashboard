@@ -1,4 +1,4 @@
-import type { Incident, MetricPoint, Overview, Page, Range, RequestLog, Service, WorkspaceRequest } from './workspace';
+import type { Incident, MetricPoint, Overview, Page, Range, ReliabilityService, RequestLog, Service, WorkspaceRequest } from './workspace';
 
 export const demoEmail = 'demo@pulseboard.example';
 const minute = 60_000;
@@ -20,10 +20,10 @@ export function createDemoRequest(): WorkspaceRequest {
   const now = Date.now();
   const timestamp = (ago: number) => new Date(now - ago).toISOString();
   let services: Service[] = [
-    { id: 'gateway', name: 'API Gateway', endpoint: 'https://api.example.com/health', status: 'healthy' },
-    { id: 'payments', name: 'Payments API', endpoint: 'https://payments.example.com/health', status: 'healthy' },
-    { id: 'identity', name: 'Identity Service', endpoint: 'https://identity.example.com/health', status: 'degraded' },
-    { id: 'webhooks', name: 'Webhooks', endpoint: 'https://hooks.example.com/health', status: 'healthy' },
+    { id: 'gateway', name: 'API Gateway', endpoint: 'https://api.example.com/health', status: 'healthy', availabilityTargetBps: 9900 },
+    { id: 'payments', name: 'Payments API', endpoint: 'https://payments.example.com/health', status: 'healthy', availabilityTargetBps: 9950 },
+    { id: 'identity', name: 'Identity Service', endpoint: 'https://identity.example.com/health', status: 'degraded', availabilityTargetBps: 9990 },
+    { id: 'webhooks', name: 'Webhooks', endpoint: 'https://hooks.example.com/health', status: 'healthy', availabilityTargetBps: 9850 },
   ].map((service, index) => ({ ...service, monitoringEnabled: true, intervalSeconds: 60, latencyThresholdMs: 400, lastCheckedAt: timestamp((index + 1) * 9_000) }));
 
   let incidents: SampleIncident[] = [
@@ -80,7 +80,7 @@ export function createDemoRequest(): WorkspaceRequest {
         incidents = incidents.map(incident => incident.serviceId === id && !incident.resolvedAt ? { ...incident, resolvedAt: createdAt } : incident);
       } else {
         const previous = services.find(service => service.id === id);
-        const fields = { ...previous, ...JSON.parse(String(init.body)) } as Pick<Service, 'name' | 'endpoint' | 'monitoringEnabled' | 'intervalSeconds' | 'latencyThresholdMs'>;
+        const fields = { availabilityTargetBps: 9990, ...previous, ...JSON.parse(String(init.body)) } as Pick<Service, 'name' | 'endpoint' | 'monitoringEnabled' | 'intervalSeconds' | 'latencyThresholdMs' | 'availabilityTargetBps'>;
         if (services.some(service => service.id !== id && service.name.toLowerCase() === fields.name.trim().toLowerCase())) throw new Error('A service with this name already exists.');
         if (!['http:', 'https:'].includes(new URL(fields.endpoint).protocol)) throw new Error('Use an HTTP or HTTPS endpoint.');
         const reset = previous?.endpoint !== fields.endpoint || previous?.monitoringEnabled !== fields.monitoringEnabled;
@@ -93,6 +93,16 @@ export function createDemoRequest(): WorkspaceRequest {
         }
         result = service;
       }
+    } else if (resource === 'reliability') {
+      const reports = services.filter(service => !selected || service.id === selected).map(({ id, name, monitoringEnabled, availabilityTargetBps }): ReliabilityService => ({ id, name, monitoringEnabled, availabilityTargetBps, totalChecks: 0, failedChecks: 0 }));
+      const byId = new Map(reports.map(report => [report.id, report]));
+      for (const log of logs) {
+        const report = byId.get(log.serviceId);
+        if (!report || log.method !== 'CHECK' || log.time < since) continue;
+        report.totalChecks++;
+        if (log.statusCode < 200 || log.statusCode >= 400) report.failedChecks++;
+      }
+      result = page(reports, query);
     } else if (resource === 'incidents') {
       if (method === 'PATCH') incidents = incidents.map(incident => incident.id === id ? { ...incident, acknowledgedAt: new Date().toISOString() } : incident);
       else result = page(incidents.filter(incident => matchesService(incident) && (!query.has('open') || !incident.resolvedAt)), query);

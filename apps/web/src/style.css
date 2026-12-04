@@ -97,6 +97,7 @@ svg { flex: none; }
 .connection-demo { padding: 6px 9px; border-radius: 999px; color: #655015; background: #f8f1db; }
 .refresh-button { min-height: 36px; padding: 7px 10px; }
 .spinning { animation: rotate 1.2s linear infinite; }
+.refresh-button.refresh-paused { color: #77510b; background: #fff8e7; border-color: #eddbb3; }
 @keyframes rotate { to { transform: rotate(360deg); } }
 
 .content { width: 100%; max-width: 1536px; margin: 0 auto; padding: 35px clamp(18px, 3vw, 42px) 42px; outline: none; }
@@ -195,6 +196,33 @@ tbody tr:hover { background: #fbfdfb; }
 .pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 16px; color: var(--muted); font-size: .875rem; }
 .pagination > div { display: flex; flex-wrap: wrap; gap: 6px; }
 
+.reliability-guide {
+  display: flex; align-items: flex-start; gap: 13px; margin-bottom: 17px; padding: 17px 19px; border: 1px solid #dbeae0;
+  border-radius: 12px; background: linear-gradient(115deg, #f9fcfa, #eaf4ed);
+}
+.reliability-guide p { margin-top: 4px; font-size: .875rem; line-height: 1.45; }
+.reliability-guide details { margin-top: 9px; max-width: 62ch; color: var(--accent-deep); font-size: .875rem; }
+.reliability-guide summary { width: fit-content; font-weight: 700; cursor: pointer; }
+.reliability-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.objective-card { display: flex; flex-direction: column; padding: 17px 19px; }
+.objective-head { display: flex; align-items: flex-start; gap: 10px; }
+.objective-head > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.objective-head p { margin-top: 3px; font-size: .8125rem; }
+.objective-values { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 17px 0 14px; border-block: 1px solid var(--line); padding-block: 12px; }
+.objective-values dt { color: var(--muted); font-size: .875rem; }
+.objective-values dd { margin: 4px 0 0; color: var(--ink); font: 800 clamp(1.35rem, 2.8vw, 2rem)/1.2 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -.06em; }
+.objective-budget { min-height: 41px; }
+.objective-budget > div, .objective-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.objective-budget strong { font-size: .875rem; }
+.objective-budget span, .objective-footer > span { color: var(--muted); font-size: .8125rem; }
+.objective-budget progress { display: block; width: 100%; height: 6px; margin-top: 8px; border: 0; border-radius: 8px; background: #edf1ef; color: #138062; accent-color: #138062; overflow: hidden; }
+.objective-budget progress::-webkit-progress-bar { background: #edf1ef; border-radius: 8px; }
+.objective-budget progress::-webkit-progress-value { background: #138062; border-radius: 8px; }
+.objective-budget progress::-moz-progress-bar { background: #138062; border-radius: 8px; }
+.objective-budget progress.exceeded::-webkit-progress-value { background: #ae4339; }
+.objective-budget progress.exceeded::-moz-progress-bar { background: #ae4339; }
+.objective-footer { margin-top: auto; padding-top: 8px; }
+
 dialog { width: min(520px, calc(100% - 30px)); max-height: calc(100% - 30px); border: 1px solid var(--line); padding: 0; border-radius: 15px; background: #fff; color: var(--ink); box-shadow: 0 22px 64px #152e2680; }
 dialog::backdrop { background: #10291f80; backdrop-filter: blur(3px); }
 .dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 20px; border-bottom: 1px solid var(--line); }
@@ -266,6 +294,7 @@ dialog::backdrop { background: #10291f80; backdrop-filter: blur(3px); }
 @media (max-width: 930px) {
   .overview-grid { grid-template-columns: 1fr; }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .reliability-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 740px) {
@@ -286,8 +315,9 @@ dialog::backdrop { background: #10291f80; backdrop-filter: blur(3px); }
 }
 
 @media (max-width: 460px) {
-  .sidebar nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .sidebar nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .nav-item { flex-direction: column; gap: 3px; padding: 5px 2px; font-size: .8125rem; text-align: center; white-space: normal; }
+  .nav-item span { overflow-wrap: anywhere; }
   .nav-item svg { width: 16px; }
   .breadcrumbs > svg, .breadcrumbs > span { display: none; }
   .top-actions { gap: 7px; }
@@ -307,6 +337,8 @@ dialog::backdrop { background: #10291f80; backdrop-filter: blur(3px); }
   .metric p { font-size: .75rem; }
   .form-grid { grid-template-columns: 1fr; }
   .message { flex-wrap: wrap; }
+  .objective-card { padding: 13px; }
+  .objective-head { flex-wrap: wrap; }
 }
 
 @media (max-width: 600px) {

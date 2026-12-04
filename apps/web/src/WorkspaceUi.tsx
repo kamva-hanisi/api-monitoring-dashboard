@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { Activity, AudioLines, CircleAlert, CircleCheck, CircleHelp, CircleMinus, Clock3, Copy, Database, Gauge, Globe2, KeyRound, Layers3, Radio, Server, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Activity, AudioLines, CircleAlert, CircleCheck, CircleHelp, CircleMinus, Clock3, Copy, Database, Gauge, Globe2, KeyRound, Layers3, Radio, Server, Target, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { formatDate, formatNumber, ranges, type Incident, type Overview, type Range, type Service } from './workspace';
 
 export function Brand() {
@@ -114,5 +114,5 @@ export function AuthArtwork() {
   </aside>;
 }
 
-export const workspaceIcons = { Overview: Activity, Services: Layers3, 'Request logs': Database, Incidents: CircleAlert };
+export const workspaceIcons = { Overview: Activity, Services: Layers3, Reliability: Target, 'Request logs': Database, Incidents: CircleAlert };
 export const connectionIcons = { online: CircleCheck, loading: CircleHelp, offline: CircleMinus };

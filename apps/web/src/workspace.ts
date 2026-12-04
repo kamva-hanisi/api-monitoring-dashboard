@@ -10,11 +10,16 @@ export type Service = {
   monitoringEnabled: boolean;
   intervalSeconds: number;
   latencyThresholdMs: number;
+  availabilityTargetBps: number;
   lastCheckedAt: string | null;
 };
 export type RequestLog = { id: string; method: string; path: string; statusCode: number; durationMs: number; createdAt: string; service: { name: string } };
 export type Incident = { id: string; kind: string; message: string; openedAt: string; resolvedAt: string | null; acknowledgedAt: string | null; service: { name: string } };
 export type Page<T> = { items: T[]; nextCursor: string | null };
+export type ReliabilityService = Pick<Service, 'id' | 'name' | 'monitoringEnabled' | 'availabilityTargetBps'> & {
+  totalChecks: number;
+  failedChecks: number;
+};
 export type MetricPoint = { timestamp: string; latency: number; requests: number };
 export type Overview = {
   services: number;

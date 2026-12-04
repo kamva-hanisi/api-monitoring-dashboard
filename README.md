@@ -10,7 +10,7 @@ npm run build -w @monitor/sdk
 npm run dev -w @monitor/web
 ```
 
-Open `http://localhost:5173/?demo=1` to explore the overview, service controls, request filters, and incident workflows using sample telemetry. Demo edits reset when you reload or exit the workspace. The demo uses browser memory and needs no API or database.
+Open `http://localhost:5173/?demo=1` to explore the dashboard, availability targets, filtered CSV exports, and incident workflows using sample telemetry. Demo edits reset when you reload or exit the workspace. The demo uses browser memory and needs no API or database.
 
 ## Local setup (PowerShell)
 
@@ -41,6 +41,8 @@ Provisioning creates accounts or resets passwords and revokes existing sessions 
 - Per-service ingestion keys, displayed once on rotation; only hashes are stored.
 - Service creation/editing/deletion and paginated service/request/incident views.
 - Service and time-range filtering, request-path search, error and check filters, interactive latency and volume charts, and percentiles across the selected range.
+- Per-service availability targets and error budgets based on endpoint check results.
+- Filtered CSV export of the latest 1,000 matching requests and pausable automatic refresh for live workspaces.
 - Opt-in public endpoint checks, configurable intervals and latency thresholds, check availability, downtime/latency incidents, acknowledgement, and automatic recovery.
 - Optional instrumentation of dashboard requests, separate from scheduled endpoint checks.
 - Rate limits, JSON body limits, origin checks, bounded queries, configurable retention, structured request logs, and request IDs.
@@ -69,6 +71,8 @@ Benchmarks run against a separate schema and API port 4401, with session authent
 Enable endpoint checks in a service's form. The API worker claims due checks across processes, checks up to four endpoints concurrently, and records CHECK metrics. It runs every five seconds; configured intervals are a minimum, not a scheduling SLA. Checks require public IPv4 HTTP(S) targets on ports 80/443, pin validated DNS results, do not follow redirects, and stop after response headers. IPv6-only/private targets are intentionally unsupported.
 
 The Incidents page and Overview provide in-app alerts. Set `ALERT_WEBHOOK_URL` to send incident-opened and incident-resolved events to a public HTTPS relay. Availability measures the percentage of successful checks in the chosen time window. Requests returning 0 or HTTP 400+ count as errors.
+
+The Reliability page defaults to the last 30 days. Each service starts with a 99.90% target. Edit it in Reliability to recalculate the error budget for the selected range. The budget is the number of failed endpoint checks allowed at that target, rounded down to a whole check. Apply `npm run db:deploy -w @monitor/api` before starting the updated API against an existing database.
 
 The worker retains request logs and resolved incidents for RETENTION_DAYS (default 30), deleting request logs in batches of 5,000. Open incidents stay available. Disable the worker with MONITOR_WORKER=false when running controlled benchmarks/tests. In-process scheduling is suitable for modest deployments; use a dedicated queue/worker for larger installations.
 

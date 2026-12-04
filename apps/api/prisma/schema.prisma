@@ -16,6 +16,7 @@ model Service {
   monitoringEnabled Boolean @default(false)
   intervalSeconds Int @default(60)
   latencyThresholdMs Int @default(1000)
+  availabilityTargetBps Int @default(9990)
   lastCheckedAt DateTime?
   nextCheckAt DateTime @default(now())
   incidents Incident[]
