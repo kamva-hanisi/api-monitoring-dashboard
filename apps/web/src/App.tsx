@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
-import { Activity, CalendarDays, ChartNoAxesCombined, ChevronDown, CircleAlert, CircleCheck, Download, FlaskConical, Layers3, LogOut, Pause, Play, Plus, RefreshCw, Search, Server, X } from 'lucide-react';
+import { Activity, CalendarDays, ChartNoAxesCombined, ChevronDown, CircleAlert, CircleCheck, Download, Eye, EyeOff, FlaskConical, Layers3, LogOut, Pause, Play, Plus, RefreshCw, Search, Server, X } from 'lucide-react';
 import { createDemoRequest, demoEmail } from './demo';
 import ReliabilityReport from './ReliabilityReport';
 import { exportLimit, exportRequests } from './request-export';
@@ -19,6 +19,7 @@ const descriptions: Record<View, string> = {
 };
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Try again.';
 const authPaths = { signin: '/sign-in', signup: '/sign-up' } as const;
+const signupPasswordMinLength = 6;
 type AuthMode = keyof typeof authPaths;
 
 function authModeFromLocation(): AuthMode {
@@ -33,7 +34,7 @@ export default function App() {
   const [demo, setDemo] = useState(() => new URLSearchParams(window.location.search).get('demo') === '1' ? createDemoRequest() : null);
   const [user, setUser] = useState<string | null>(null);
   const [checking, setChecking] = useState(!demo);
-  const [signupEnabled, setSignupEnabled] = useState(false);
+  const [signupEnabled, setSignupEnabled] = useState<boolean | null>(null);
   const [authMode, setAuthMode] = useState(authModeFromLocation);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -123,8 +124,10 @@ export default function App() {
         if (!controller.signal.aborted) setUser(result.email);
       }).catch(() => {}),
       api<{ signupEnabled: boolean }>('/api/auth/config', { signal: controller.signal }).then(result => {
-        if (!controller.signal.aborted) setSignupEnabled(result.signupEnabled);
-      }).catch(() => {})
+        if (!controller.signal.aborted) setSignupEnabled(typeof result.signupEnabled === 'boolean' ? result.signupEnabled : null);
+      }).catch(() => {
+        if (!controller.signal.aborted) setSignupEnabled(null);
+      })
     ]).finally(() => { if (!controller.signal.aborted) setChecking(false); });
     return () => controller.abort();
   }, [demo]);
@@ -370,20 +373,22 @@ export default function App() {
   if (checking) return <main className="session-loading"><Brand/><p role="status">Checking session…</p></main>;
 
   const signupUnavailable = authMode === 'signup' && !signupEnabled;
+  const signupDescription = signupEnabled ? 'Set up your Pulseboard monitoring workspace.' : signupEnabled === false
+    ? 'Contact your workspace administrator for an account.' : 'Could not reach the Pulseboard API to check registration.';
   if (!account) return <main className="auth-layout">
     <section className="auth-main">
       <Brand/>
       <div className="auth-card">
         <h1>{authMode === 'signin' ? 'Sign in to Pulseboard' : signupUnavailable ? 'Sign-up unavailable' : 'Create your account'}</h1>
-        <p>{authMode === 'signin' ? 'Access your monitoring workspace.' : signupUnavailable ? 'Contact your workspace administrator for an account.' : 'Set up your Pulseboard monitoring workspace.'}</p>
+        <p>{authMode === 'signin' ? 'Access your monitoring workspace.' : signupDescription}</p>
         {!signupUnavailable && <form onSubmit={event => void authenticate(event)}>
           {actionError && <div className="inline-error" role="alert">{actionError}</div>}
           <label>Email<input type="email" autoComplete="username" placeholder="you@example.com" required value={email} onChange={event => setEmail(event.target.value)}/></label>
-          <label>Password<input type="password" autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} placeholder="Enter your password" minLength={authMode === 'signup' ? 12 : undefined} required value={password} onChange={event => setPassword(event.target.value)}/></label>
-          {authMode === 'signup' && <p className="auth-help">Use at least 12 characters.</p>}
+          <AuthPasswordField key={authMode} mode={authMode} value={password} onChange={setPassword}/>
+          {authMode === 'signup' && <p className="auth-help">Use at least {signupPasswordMinLength} characters.</p>}
           <button className="button primary" type="submit" disabled={saving}>{saving ? 'Please wait…' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button>
         </form>}
-        {authMode === 'signin' && signupEnabled && <a href={authPaths.signup} className="text-button auth-switch" onClick={event => openAuthPage(event, 'signup')}>Create an account</a>}
+        {authMode === 'signin' && <a href={authPaths.signup} className="button auth-create-account" onClick={event => openAuthPage(event, 'signup')}>Create an account</a>}
         {authMode === 'signup' && <a href={authPaths.signin} className="text-button auth-switch" onClick={event => openAuthPage(event, 'signin')}>{signupUnavailable ? 'Back to sign in' : 'Already have an account? Sign in'}</a>}
         <div className="auth-demo"><button className="button" onClick={startDemo} disabled={saving}><FlaskConical size={17}/> Explore demo workspace</button></div>
       </div>
@@ -544,6 +549,20 @@ export default function App() {
         catch { setCopyStatus('Clipboard unavailable. Select the key to copy it manually.'); }
       })()}/>
     </Dialog>}
+  </div>;
+}
+
+function AuthPasswordField({ mode, value, onChange }: { mode: AuthMode; value: string; onChange: (value: string) => void }) {
+  const [visible, setVisible] = useState(false);
+  const label = visible ? 'Hide password' : 'Show password';
+  const Icon = visible ? EyeOff : Eye;
+
+  return <div className="auth-password">
+    <label htmlFor="auth-password">Password</label>
+    <div className="auth-password-field">
+      <input id="auth-password" type={visible ? 'text' : 'password'} autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} autoCapitalize="none" spellCheck={false} placeholder="Enter your password" minLength={mode === 'signup' ? signupPasswordMinLength : undefined} required value={value} onChange={event => onChange(event.target.value)}/>
+      <button type="button" className="auth-password-toggle" aria-label={label} aria-controls="auth-password" title={label} onClick={() => setVisible(shown => !shown)}><Icon size={18} aria-hidden="true"/></button>
+    </div>
   </div>;
 }
 

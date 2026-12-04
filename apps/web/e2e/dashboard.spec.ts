@@ -52,7 +52,7 @@ test('demo supports chart and service workflows without the API', async ({ page 
 
 test('self-service sign-up creates a session, then permits sign-in again', async ({ page }) => {
   const email = `signup-${Date.now()}@pulseboard.local`;
-  const password = 'correct horse battery staple';
+  const password = 'A1b!2c';
   await page.goto('/sign-in', { waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: 'Create an account' }).click();
   await expect(page).toHaveURL(/\/sign-up$/);

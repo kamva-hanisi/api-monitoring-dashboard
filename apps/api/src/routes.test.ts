@@ -27,17 +27,18 @@ describe('API HTTP contracts', () => {
     identity.id = null;
     for (const path of ['/api/services', '/api/overview', '/api/requests', '/api/incidents', '/metrics']) expect((await request(app).get(path)).status).toBe(401);
   });
-  it('creates a signed-in self-service account with a strong password', async () => {
+  it('creates a signed-in self-service account with a six-character password', async () => {
     mock.user.create.mockResolvedValue({ id: 'new-user', email: 'new@example.com' });
-    const response = await request(app).post('/api/auth/signup').send({ email: 'New@example.com', password: 'correct horse battery staple' });
+    const response = await request(app).post('/api/auth/signup').send({ email: 'New@example.com', password: 'A1b!2c' });
     expect(response.status).toBe(201);
     expect(response.body).toEqual({ email: 'new@example.com' });
     expect(response.headers['set-cookie'][0]).toContain('pulseboard_session=');
     expect(mock.user.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ email: 'new@example.com' }) }));
   });
-  it('refuses weak self-service passwords before persistence', async () => {
-    const response = await request(app).post('/api/auth/signup').send({ email: 'new@example.com', password: 'too-short' });
+  it('refuses self-service passwords shorter than six characters before persistence', async () => {
+    const response = await request(app).post('/api/auth/signup').send({ email: 'new@example.com', password: 'short' });
     expect(response.status).toBe(400);
+    expect(response.body.error).toContain('6–256 characters');
     expect(mock.user.create).not.toHaveBeenCalled();
   });
   it.each(['invalid', 'javascript:alert(1)', 'file:///etc/passwd', 'https://user:secret@example.com'])('rejects unsafe endpoint %s', async endpoint => {

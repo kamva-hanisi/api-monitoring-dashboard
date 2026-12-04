@@ -34,6 +34,8 @@ To start the services separately, run `npm run dev:api` and `npm run dev:web` in
 
 Open `http://localhost:5173/sign-in` to sign in or `http://localhost:5173/sign-up` to register when self-service sign-up is enabled. The API uses port 4000 and PostgreSQL uses host port 5433. Both bind to loopback by default. Keep the same hostname (localhost) for the browser and VITE_API_URL so SameSite cookies work.
 
+For a different local port pair, set `VITE_WEB_PORT` and `VITE_API_URL` in `apps/web/.env.development.local`. Set the matching `PORT` and `WEB_ORIGIN` in `apps/api/.env`. Vite reports an occupied port so the browser origin stays consistent with the API configuration.
+
 Provisioning creates accounts or resets passwords and revokes existing sessions for the affected account. Set `ALLOW_SIGNUP=true` to let visitors register on the sign-up page. To claim existing unowned services during an upgrade, set `CLAIM_LEGACY_SERVICES=true` when provisioning the intended owner, then remove that flag.
 
 ## Features

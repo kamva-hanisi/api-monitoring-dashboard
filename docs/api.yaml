@@ -95,7 +95,7 @@ paths:
               required: [email, password]
               properties:
                 email: { type: string, format: email }
-                password: { type: string, minLength: 12, maxLength: 256 }
+                password: { type: string, minLength: 6, maxLength: 256 }
       responses:
         '201': { description: Account created; Set-Cookie contains an opaque HttpOnly session }
         '400': { $ref: '#/components/responses/Invalid' }

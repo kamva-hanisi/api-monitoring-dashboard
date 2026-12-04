@@ -8,8 +8,16 @@ describe('workspace access', () => {
     render(<App/>);
     await screen.findByRole('button', { name: 'Sign in' });
     expect(window.location.pathname).toBe('/sign-in');
+    expect(screen.getByRole('link', { name: 'Create an account' }).getAttribute('href')).toBe('/sign-up');
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'user@example.com' } });
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong' } });
+    const passwordInput = screen.getByLabelText<HTMLInputElement>('Password');
+    fireEvent.change(passwordInput, { target: { value: 'wrong' } });
+    expect(passwordInput.type).toBe('password');
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(passwordInput.type).toBe('text');
+    expect(passwordInput.value).toBe('wrong');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(passwordInput.type).toBe('password');
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Invalid email or password'));
     expect(screen.queryByText('Connected to API')).toBeNull();
@@ -28,10 +36,15 @@ describe('workspace access', () => {
       .mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ email: 'new@example.com' }) });
     vi.stubGlobal('fetch', fetchMock);
     render(<App/>);
-    fireEvent.click(await screen.findByRole('link', { name: 'Create an account' }));
+    const signupLink = await screen.findByRole('link', { name: 'Create an account' });
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    fireEvent.click(signupLink);
     expect(window.location.pathname).toBe('/sign-up');
+    expect(screen.getByLabelText('Password').getAttribute('type')).toBe('password');
+    expect(screen.getByText('Use at least 6 characters.')).toBeTruthy();
+    expect(screen.getByLabelText('Password').getAttribute('minlength')).toBe('6');
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@example.com' } });
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct horse battery staple' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'A1b!2c' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
     await screen.findByRole('heading', { name: 'API Overview' });
     expect(window.location.pathname).toBe('/');
@@ -49,6 +62,9 @@ describe('workspace access', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Back to sign in' }));
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy();
     expect(window.location.pathname).toBe('/sign-in');
+    fireEvent.click(screen.getByRole('link', { name: 'Create an account' }));
+    expect(await screen.findByRole('heading', { name: 'Sign-up unavailable' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
   it('cancels stale workspace reads when navigation changes', async () => {

@@ -6,7 +6,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import client from 'prom-client';
 import { prisma } from './db.js';
-import { authenticate, digest, matchesToken, registerUser, requireUser, sessionCookie, sessionToken, verifyPassword } from './auth.js';
+import { authenticate, digest, matchesToken, registerUser, requireUser, sessionCookie, sessionToken, signupPasswordMinLength, signupValidationMessage, verifyPassword } from './auth.js';
 import { originProtection, rateLimit } from './security.js';
 import { checkService } from './monitor.js';
 
@@ -37,7 +37,7 @@ app.get('/api/ready', async (_req, res) => {
   catch { res.status(503).json({ status: 'unavailable' }); }
 });
 const loginSchema = z.object({ email: z.string().email().max(254).transform(v => v.toLowerCase()), password: z.string().min(1).max(256) });
-const signupSchema = z.object({ email: z.string().email().max(254).transform(v => v.toLowerCase()), password: z.string().min(12).max(256) });
+const signupSchema = z.object({ email: z.string().email().max(254).transform(v => v.toLowerCase()), password: z.string().min(signupPasswordMinLength).max(256) });
 const signupEnabled = () => process.env.ALLOW_SIGNUP === 'true' || process.env.NODE_ENV !== 'production';
 async function createSession(userId: string, res: express.Response) {
   const token = randomBytes(32).toString('hex');
@@ -60,7 +60,7 @@ app.post('/api/auth/signup', rateLimit(5, 900000), async (req, res, next) => {
   try {
     if (!signupEnabled()) { res.status(403).json({ error: 'Sign-up is not enabled' }); return; }
     const data = signupSchema.safeParse(req.body);
-    if (!data.success) { res.status(400).json({ error: 'Use a valid email and a password of 12–256 characters' }); return; }
+    if (!data.success) { res.status(400).json({ error: signupValidationMessage }); return; }
     const user = await registerUser(data.data.email, data.data.password);
     await createSession(user.id, res);
     res.status(201).json({ email: user.email });
