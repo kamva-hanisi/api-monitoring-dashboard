@@ -1,136 +1,415 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
-import { createMonitoringClient } from './monitoring';
+import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Activity, CalendarDays, ChartNoAxesCombined, ChevronDown, CircleAlert, CircleCheck, FlaskConical, Layers3, LogOut, Plus, RefreshCw, Search, Server, X } from 'lucide-react';
+import { createDemoRequest, demoEmail } from './demo';
+import { AuthArtwork, Badge, Brand, connectionIcons, Dialog, Empty, IncidentTable, KeyContent, OverviewStats, ServiceHealth, serviceState, workspaceIcons } from './WorkspaceUi';
+import { api, ApiError, defaultForm, emptyPage, formatDate, formatNumber, ranges, type Incident, type Overview, type Page, type Range, type RequestLog, type Service } from './workspace';
+import type { ChartMetric } from './LatencyChart';
+
 const LatencyChart = lazy(() => import('./LatencyChart'));
-const API = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
-type Service = { id: string; name: string; endpoint: string; status: string; monitoringEnabled: boolean; intervalSeconds: number; latencyThresholdMs: number; lastCheckedAt: string | null };
-type Log = { id: string; method: string; path: string; statusCode: number; durationMs: number; createdAt: string; service: { name: string } };
-type Incident = { id: string; kind: string; message: string; openedAt: string; resolvedAt: string | null; acknowledgedAt: string | null; service: { name: string } };
-type Page<T> = { items: T[]; nextCursor: string | null };
-type Overview = { services: number; totalRequests: number; avgLatencyMs: number; errorRate: number; recentP95Ms: number; recentP99Ms: number; uptimePercent: number | null; openIncidents: number; chart: { timestamp: string; latency: number; requests: number }[] };
-type View = 'Overview' | 'Services' | 'Request logs' | 'Incidents';
-const emptyPage = { items: [], nextCursor: null };
-async function api<T>(path: string, init: RequestInit = {}, serviceId = ''): Promise<T> {
-  const deadline = AbortSignal.timeout(15000);
-  const signal = init.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
-  const options: RequestInit = { ...init, signal, credentials: 'include', headers: { 'Content-Type': 'application/json', ...init.headers } };
-  const response = serviceId ? await createMonitoringClient(serviceId).request(`${API}${path}`, options) : await fetch(`${API}${path}`, options);
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
-    throw new Error(response.status === 401 && path !== '/api/auth/login' ? 'Session expired. Sign in again.' : body.error ?? `HTTP ${response.status}`);
-  }
-  return response.status === 204 ? undefined as T : response.json();
-}
-const defaultForm = { name: '', endpoint: '', monitoringEnabled: false, intervalSeconds: 60, latencyThresholdMs: 1000 };
+const views = ['Overview', 'Services', 'Request logs', 'Incidents'] as const;
+type View = (typeof views)[number];
+const descriptions: Record<View, string> = {
+  Overview: 'Track API performance, availability, and incidents.',
+  Services: 'Manage endpoints, scheduled checks, and ingestion keys.',
+  'Request logs': 'Inspect response codes, timing, and endpoint check results.',
+  Incidents: 'Review alerts, acknowledge issues, and track recoveries.',
+};
+const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Try again.';
+
 export default function App() {
+  const [demo, setDemo] = useState(() => new URLSearchParams(window.location.search).get('demo') === '1' ? createDemoRequest() : null);
   const [user, setUser] = useState<string | null>(null);
-  const [checking, setChecking] = useState(true);
+  const [checking, setChecking] = useState(!demo);
   const [signupEnabled, setSignupEnabled] = useState(false);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [view, setView] = useState<View>('Overview');
-  const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [services, setServices] = useState<Page<Service>>(emptyPage);
   const [options, setOptions] = useState<Service[]>([]);
-  const [logs, setLogs] = useState<Page<Log>>(emptyPage);
+  const [logs, setLogs] = useState<Page<RequestLog>>(emptyPage);
   const [incidents, setIncidents] = useState<Page<Incident>>(emptyPage);
-  const [range, setRange] = useState('24h');
+  const [range, setRange] = useState<Range>('24h');
   const [serviceId, setServiceId] = useState('');
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('all');
-  const [cursor, setCursor] = useState('');
+  const [requestStatus, setRequestStatus] = useState('all');
+  const [openOnly, setOpenOnly] = useState(false);
+  const [cursors, setCursors] = useState<string[]>([]);
   const [refresh, setRefresh] = useState(0);
   const [monitorId, setMonitorId] = useState('');
-  const [editing, setEditing] = useState<string | null>(null);
+  const [metric, setMetric] = useState<ChartMetric>('latency');
+  const [editing, setEditing] = useState<Service | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(defaultForm);
   const [newKey, setNewKey] = useState<string | null>(null);
+  const [copyStatus, setCopyStatus] = useState('');
+  const request = demo ?? api;
+  const account = demo ? demoEmail : user;
+  const cursor = cursors.at(-1);
+  const reload = () => setRefresh(value => value + 1);
+
   useEffect(() => {
+    if (demo) return;
     const controller = new AbortController();
     void Promise.all([
-      api<{ email: string }>('/api/auth/me', { signal: controller.signal }).then(result => setUser(result.email)).catch(() => {}),
-      api<{ signupEnabled: boolean }>('/api/auth/config', { signal: controller.signal }).then(result => setSignupEnabled(result.signupEnabled)).catch(() => {})
+      api<{ email: string }>('/api/auth/me', { signal: controller.signal }).then(result => {
+        if (!controller.signal.aborted) setUser(result.email);
+      }).catch(() => {}),
+      api<{ signupEnabled: boolean }>('/api/auth/config', { signal: controller.signal }).then(result => {
+        if (!controller.signal.aborted) setSignupEnabled(result.signupEnabled);
+      }).catch(() => {})
     ]).finally(() => { if (!controller.signal.aborted) setChecking(false); });
     return () => controller.abort();
-  }, []);
+  }, [demo]);
+
   useEffect(() => {
-    if (!user) return;
+    if (!account) return;
     const controller = new AbortController();
+    const init = { signal: controller.signal };
     let timer: ReturnType<typeof setTimeout>;
-    const load = async () => {
+    const filters = new URLSearchParams({ range, ...(serviceId ? { serviceId } : {}) });
+    const paging = new URLSearchParams({ search, ...(cursor ? { cursor } : {}) });
+    const alerts = new URLSearchParams({
+      ...(serviceId ? { serviceId } : {}),
+      ...(view === 'Overview' || openOnly ? { open: 'true' } : {}),
+      ...(view === 'Incidents' && cursor ? { cursor } : {}),
+      ...(view === 'Overview' ? { limit: '4' } : {}),
+    });
+
+    async function load() {
       setBusy(true);
-      const filters = new URLSearchParams({ range, ...(serviceId ? { serviceId } : {}) });
-      const paging = new URLSearchParams({ search, ...(cursor ? { cursor } : {}) });
       try {
-        const [o, s, choices, l, i] = await Promise.all([
-          api<Overview>(`/api/overview?${filters}`, { signal: controller.signal }, monitorId),
-          api<Page<Service>>(`/api/services?${view === 'Services' ? paging : ''}`, { signal: controller.signal }),
-          api<Page<Service>>('/api/services?limit=100', { signal: controller.signal }),
-          view === 'Request logs' ? api<Page<Log>>(`/api/requests?${filters}&${paging}&status=${status}`, { signal: controller.signal }) : Promise.resolve(emptyPage as Page<Log>),
-          api<Page<Incident>>(`/api/incidents?${view === 'Incidents' ? paging : 'open=true'}${serviceId ? `&serviceId=${encodeURIComponent(serviceId)}` : ''}`, { signal: controller.signal })
+        const [summary, servicePage, choices, logPage, incidentPage] = await Promise.all([
+          view === 'Overview' ? request<Overview>('/api/overview?' + filters, init, monitorId) : null,
+          view === 'Services' ? request<Page<Service>>('/api/services?' + paging, init, monitorId) : null,
+          view !== 'Services' ? request<Page<Service>>('/api/services?limit=100', init) : null,
+          view === 'Request logs' ? request<Page<RequestLog>>('/api/requests?' + filters + '&' + paging + '&status=' + requestStatus, init, monitorId) : null,
+          view === 'Overview' || view === 'Incidents' ? request<Page<Incident>>('/api/incidents?' + alerts, init, view === 'Incidents' ? monitorId : '') : null,
         ]);
         if (controller.signal.aborted) return;
-        setOverview(o); setServices(s); setOptions(choices.items); setLogs(l); setIncidents(i); setConnected(true); setError('');
-      } catch (e) {
-        if (!controller.signal.aborted) { setConnected(false); setError(e instanceof Error ? e.message : 'Unable to load data'); }
+        if (summary) setOverview(summary);
+        if (servicePage) setServices(servicePage);
+        if (choices) setOptions(choices.items);
+        if (logPage) setLogs(logPage);
+        if (incidentPage) setIncidents(incidentPage);
+        setConnected(true);
+        setLastUpdated(new Date().toISOString());
+        setLoadError('');
+      } catch (error) {
+        if (!controller.signal.aborted) { setConnected(false); setLoadError(messageOf(error)); }
       } finally {
-        if (!controller.signal.aborted) { setBusy(false); timer = setTimeout(() => void load(), 15000); }
+        if (!controller.signal.aborted) {
+          setBusy(false);
+          if (!demo) timer = setTimeout(() => void load(), 15000);
+        }
       }
-    };
+    }
     void load();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [user, view, range, serviceId, search, status, cursor, refresh, monitorId]);
-  const reload = useCallback(() => setRefresh(v => v + 1), []);
-  async function login(event: FormEvent) {
-    event.preventDefault(); setSaving(true); setError('');
-    try { const result = await api<{ email: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }); setUser(result.email); setPassword(''); }
-    catch (e) { setError((e as Error).message); } finally { setSaving(false); }
+  }, [account, cursor, demo, monitorId, openOnly, range, refresh, request, requestStatus, search, serviceId, view]);
+
+  function resetWorkspace() {
+    setView('Overview');
+    setRange('24h');
+    setServiceId('');
+    setSearch('');
+    setRequestStatus('all');
+    setOpenOnly(false);
+    setCursors([]);
+    setOverview(null);
+    setServices(emptyPage);
+    setOptions([]);
+    setLogs(emptyPage);
+    setIncidents(emptyPage);
+    setConnected(false);
+    setLastUpdated(null);
+    setLoadError('');
+    setActionError('');
+    setNotice('');
+    setNewKey(null);
+    setShowForm(false);
+    setMonitorId('');
+    setMetric('latency');
+    setBusy(false);
   }
-  async function signup(event: FormEvent) {
-    event.preventDefault(); setSaving(true); setError('');
+
+  function startDemo() {
+    resetWorkspace();
+    setPassword('');
+    setDemo(() => createDemoRequest());
+  }
+
+  async function authenticate(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setActionError('');
     try {
-      const result = await api<{ email: string }>('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, password }) });
-      setUser(result.email); setPassword('');
-    } catch (e) { setError((e as Error).message); } finally { setSaving(false); }
-  }
-  async function logout() {
-    try { await api('/api/auth/logout', { method: 'POST', body: '{}' }); setUser(null); setOverview(null); setServices(emptyPage); setOptions([]); setLogs(emptyPage); setIncidents(emptyPage); setNewKey(null); setMonitorId(''); setConnected(false); setError(''); }
-    catch (e) { setError((e as Error).message); }
-  }
-  async function mutate(action: () => Promise<unknown>, message: string) {
-    setSaving(true); setError('');
-    try { await action(); setNotice(message); reload(); return true; }
-    catch (e) { setError((e as Error).message); return false; }
+      const result = await api<{ email: string }>(authMode === 'signin' ? '/api/auth/login' : '/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, password }) });
+      setUser(result.email);
+      setPassword('');
+    } catch (error) { setActionError(messageOf(error)); }
     finally { setSaving(false); }
   }
+
+  async function logout() {
+    if (!demo) {
+      try { await api('/api/auth/logout', { method: 'POST', body: '{}' }); }
+      catch (error) {
+        if (!(error instanceof ApiError && error.status === 401)) { setActionError(messageOf(error)); return; }
+      }
+    } else {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('demo');
+      window.history.replaceState(null, '', url);
+      setChecking(true);
+      setDemo(null);
+    }
+    resetWorkspace();
+    setUser(null);
+    setAuthMode('signin');
+  }
+
+  async function mutate(action: () => Promise<unknown>, success: string) {
+    setSaving(true);
+    setActionError('');
+    setNotice('');
+    try { await action(); setNotice(success); reload(); return true; }
+    catch (error) { setActionError(messageOf(error)); return false; }
+    finally { setSaving(false); }
+  }
+
+  function openServiceForm(service: Service | null = null) {
+    setActionError('');
+    setEditing(service);
+    if (service) {
+      const { name, endpoint, monitoringEnabled, intervalSeconds, latencyThresholdMs } = service;
+      setForm({ name, endpoint, monitoringEnabled, intervalSeconds, latencyThresholdMs });
+    } else setForm(defaultForm);
+    setShowForm(true);
+  }
+
+  function closeServiceForm() {
+    setShowForm(false);
+    setActionError('');
+  }
+
   async function saveService(event: FormEvent) {
     event.preventDefault();
-    const ok = await mutate(() => api(`/api/services${editing ? `/${editing}` : ''}`, { method: editing ? 'PATCH' : 'POST', body: JSON.stringify(form) }), editing ? 'Service updated' : 'Service created');
-    if (ok) { setShowForm(false); setForm(defaultForm); setEditing(null); }
+    const fields = { ...form, name: form.name.trim(), endpoint: form.endpoint.trim() };
+    if (fields.name.length < 2) { setActionError('Enter a service name with at least two characters.'); return; }
+    const changes = editing ? Object.fromEntries(Object.entries(fields).filter(([key, value]) => value !== editing[key as keyof typeof fields])) : fields;
+    if (editing && !Object.keys(changes).length) { closeServiceForm(); return; }
+    const success = await mutate(
+      () => request('/api/services' + (editing ? '/' + editing.id : ''), { method: editing ? 'PATCH' : 'POST', body: JSON.stringify(changes) }),
+      editing ? 'Service updated' : 'Service created'
+    );
+    if (success) {
+      if (!editing) { setCursors([]); setSearch(''); }
+      closeServiceForm();
+    }
   }
-  function navigate(next: View) { setView(next); setCursor(''); setSearch(''); setNotice(''); }
-  if (checking) return <main className="login"><p>Checking session…</p></main>;
-  if (!user) return <main className="login"><form className="panel login-form" onSubmit={event => void (authMode === 'signin' ? login(event) : signup(event))}><h1>Pulseboard</h1><p>{authMode === 'signin' ? 'Sign in to your monitoring workspace.' : 'Create your monitoring workspace.'}</p>{error && <p role="alert" className="bad">{error}</p>}<label>Email<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)}/></label><label>Password<input type="password" autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} minLength={authMode === 'signup' ? 12 : undefined} required value={password} onChange={e => setPassword(e.target.value)}/></label>{authMode === 'signup' && <p className="auth-help">Use at least 12 characters. You will be signed in immediately.</p>}<button className="primary" disabled={saving}>{saving ? 'Please wait…' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button>{signupEnabled && <button type="button" className="auth-switch" onClick={() => { setAuthMode(mode => mode === 'signin' ? 'signup' : 'signin'); setError(''); setPassword(''); }}>{authMode === 'signin' ? 'Create an account' : 'Already have an account? Sign in'}</button>}</form></main>;
-  const currentPage = view === 'Services' ? services : view === 'Request logs' ? logs : incidents;
-  return <div className="shell"><aside className="sidebar"><div className="brand">pulseboard.</div><nav aria-label="Main navigation">{(['Overview', 'Services', 'Request logs', 'Incidents'] as View[]).map(item => <button key={item} className={`nav-item ${item === view ? 'selected' : ''}`} onClick={() => navigate(item)}>{item}</button>)}</nav><div className="sidebar-bottom">{user}<button onClick={() => void logout()}>Sign out</button></div></aside><main className="main">
-    <header className="topbar"><strong>{view}</strong><div className="top-right"><span role="status" className={connected ? 'good' : 'bad'}>{connected ? 'Connected to API' : busy ? 'Connecting…' : 'API unavailable'}</span><button onClick={reload} disabled={busy}>Refresh data</button></div></header>
-    <div className="mobile-nav">{(['Overview', 'Services', 'Request logs', 'Incidents'] as View[]).map(item => <button key={item} onClick={() => navigate(item)}>{item}</button>)}<button onClick={() => void logout()}>Sign out</button></div>
-    <div className="content"><div className="heading"><div><div className="eyebrow">MONITORING WORKSPACE</div><h1>{view === 'Overview' ? 'API Overview' : view}</h1><p>Availability, request activity, and incidents.</p></div><button className="primary" onClick={() => { setForm(defaultForm); setEditing(null); setShowForm(true); }}>Add service</button></div>
-    {error && <div className="error" role="alert">{error}<button onClick={reload}>Retry</button>{error.includes('Session expired') && <button onClick={() => void logout()}>Sign in again</button>}</div>}
-    {notice && <p className="notice" role="status">{notice}<button onClick={() => setNotice('')}>Dismiss</button></p>}
-    {newKey && <section role="dialog" aria-modal="true" aria-label="New ingestion key" className="panel key-dialog"><h2>Save your ingestion key</h2><p>Shown once. Rotating a key revokes its predecessor. Send it in Authorization: Bearer with POST /api/requests.</p><code>{newKey}</code><button onClick={() => setNewKey(null)}>Close key</button></section>}
-    {showForm && <form className="service-form" onSubmit={event => void saveService(event)}><label>Service name<input required minLength={2} maxLength={80} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })}/></label><label>Endpoint URL<input type="url" required maxLength={500} value={form.endpoint} onChange={e => setForm({ ...form, endpoint: e.target.value })}/></label><label>Check interval (seconds)<input type="number" min={30} max={86400} required value={form.intervalSeconds} onChange={e => setForm({ ...form, intervalSeconds: Number(e.target.value) })}/></label><label>Latency alert (ms)<input type="number" min={50} max={60000} required value={form.latencyThresholdMs} onChange={e => setForm({ ...form, latencyThresholdMs: Number(e.target.value) })}/></label><label className="checkbox"><input type="checkbox" checked={form.monitoringEnabled} onChange={e => setForm({ ...form, monitoringEnabled: e.target.checked })}/>Enable endpoint checks</label><button className="primary" disabled={saving}>Save service</button><button type="button" onClick={() => setShowForm(false)}>Cancel</button></form>}
-    <div className="filters"><label>Time range<select value={range} onChange={e => { setRange(e.target.value); setCursor(''); }}>{['1h', '24h', '7d', '30d'].map(value => <option key={value}>{value}</option>)}</select></label><label>Service filter<select value={serviceId} onChange={e => { setServiceId(e.target.value); setCursor(''); }}><option value="">All services</option>{options.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>{(view === 'Services' || view === 'Request logs') && <label>Search<input value={search} onChange={e => { setSearch(e.target.value); setCursor(''); }} placeholder={view === 'Services' ? 'Service name' : 'Request path'}/></label>}{view === 'Request logs' && <label>Request type<select value={status} onChange={e => { setStatus(e.target.value); setCursor(''); }}><option value="all">All requests</option><option value="errors">Errors</option><option value="checks">Endpoint checks</option></select></label>}</div>
-    {view === 'Overview' && <><div className="monitor-control"><label>Track dashboard requests under <select value={monitorId} onChange={e => setMonitorId(e.target.value)}><option value="">Off</option>{options.map(s => <option value={s.id} key={s.id}>{s.name}</option>)}</select></label><span>Dashboard instrumentation is separate from endpoint checks.</span></div><div className="stats"><Stat label="Total services" value={overview?.services}/><Stat label="Requests in range" value={overview?.totalRequests}/><Stat label="Average latency" value={overview ? `${overview.avgLatencyMs} ms` : undefined}/><Stat label="Error rate" value={overview ? `${overview.errorRate}%` : undefined}/><Stat label="Check availability" value={overview?.uptimePercent == null ? 'No checks yet' : `${overview.uptimePercent}%`}/><Stat label="Open incidents" value={overview?.openIncidents}/></div><p className="latency-note">Selected {range}: p95 {overview?.recentP95Ms ?? 0} ms · p99 {overview?.recentP99Ms ?? 0} ms. Availability is the percentage of successful checks. Refreshes after each load, every 15 seconds.</p><section className="panel"><div className="panel-heading"><h2>Request latency over time</h2></div><div className="chart-wrap">{overview?.chart.length ? <Suspense fallback={<p>Loading chart…</p>}><LatencyChart points={overview.chart}/></Suspense> : <p className="empty-table">No requests in this time range.</p>}</div></section></>}
-    {view === 'Services' && <section className="panel table-scroll"><table><thead><tr><th>Name / endpoint</th><th>Status</th><th>Last checked</th><th>Actions</th></tr></thead><tbody>{services.items.map(service => <tr key={service.id}><td><strong>{service.name}</strong><div className="endpoint">{service.endpoint}</div></td><td>{service.monitoringEnabled ? service.status : 'Checks off'}</td><td>{service.lastCheckedAt ? new Date(service.lastCheckedAt).toLocaleString() : 'Never'}</td><td className="actions"><button disabled={saving} onClick={() => { setEditing(service.id); setForm({ name: service.name, endpoint: service.endpoint, monitoringEnabled: service.monitoringEnabled, intervalSeconds: service.intervalSeconds, latencyThresholdMs: service.latencyThresholdMs }); setShowForm(true); }}>Edit</button><button disabled={saving || !service.monitoringEnabled} onClick={() => void mutate(() => api(`/api/services/${service.id}/check`, { method: 'POST', body: '{}' }), 'Check requested; scheduled checks respect the interval')}>Check</button><button disabled={saving} onClick={() => { if (confirm('Rotate the ingestion key? The previous key will stop working.')) void mutate(async () => { const result = await api<{ key: string }>(`/api/services/${service.id}/key`, { method: 'POST', body: '{}' }); setNewKey(result.key); }, 'Key rotated'); }}>Rotate key</button><button disabled={saving} onClick={() => { if (confirm(`Delete ${service.name} and all its request logs and incidents?`)) void mutate(async () => { await api(`/api/services/${service.id}`, { method: 'DELETE' }); if (monitorId === service.id) setMonitorId(''); if (serviceId === service.id) setServiceId(''); }, 'Service deleted'); }}>Delete</button></td></tr>)}{!services.items.length && <tr><td colSpan={4} className="empty-table">No services found. Add a service to get started.</td></tr>}</tbody></table></section>}
-    {view === 'Request logs' && <section className="panel table-scroll"><table><thead><tr><th>Service</th><th>Method</th><th>Path</th><th>Status</th><th>Latency</th><th>Time</th></tr></thead><tbody>{logs.items.map(log => <tr key={log.id}><td>{log.service.name}</td><td>{log.method}</td><td>{log.path}</td><td className={log.statusCode === 0 || log.statusCode >= 400 ? 'bad' : 'good'}>{log.statusCode || 'Network error'}</td><td>{log.durationMs} ms</td><td>{new Date(log.createdAt).toLocaleString()}</td></tr>)}{!logs.items.length && <tr><td colSpan={6} className="empty-table">No recorded requests match these filters.</td></tr>}</tbody></table></section>}
-    {(view === 'Incidents' || view === 'Overview') && <section className="panel table-scroll"><div className="panel-heading"><h2>{view === 'Overview' ? 'Open alerts' : 'Incident history'}</h2></div><table><thead><tr><th>Service</th><th>Incident</th><th>Opened</th><th>Status</th><th>Action</th></tr></thead><tbody>{incidents.items.map(incident => <tr key={incident.id}><td>{incident.service.name}</td><td>{incident.message}</td><td>{new Date(incident.openedAt).toLocaleString()}</td><td>{incident.resolvedAt ? `Resolved ${new Date(incident.resolvedAt).toLocaleString()}` : 'Open'}</td><td>{incident.acknowledgedAt ? 'Acknowledged' : <button disabled={saving} onClick={() => void mutate(() => api(`/api/incidents/${incident.id}/acknowledge`, { method: 'PATCH', body: '{}' }), 'Incident acknowledged')}>Acknowledge</button>}</td></tr>)}{!incidents.items.length && <tr><td colSpan={5} className="empty-table">No incidents found.</td></tr>}</tbody></table></section>}
-    {view !== 'Overview' && <div className="pagination"><button disabled={!cursor || busy} onClick={() => setCursor('')}>First page</button><button disabled={!currentPage.nextCursor || busy} onClick={() => setCursor(currentPage.nextCursor ?? '')}>Next page</button></div>}
-    <footer>Pulseboard · Request metrics and public endpoint monitoring</footer></div></main></div>;
+
+  function navigate(next: View) {
+    if (next === view) return;
+    setView(next);
+    setCursors([]);
+    setSearch('');
+    setNotice('');
+    setActionError('');
+  }
+
+  function rotateKey(service: Service) {
+    if (!window.confirm('Rotate the ingestion key for ' + service.name + '? The previous key will stop working.')) return;
+    void mutate(async () => {
+      const result = await request<{ key: string }>('/api/services/' + service.id + '/key', { method: 'POST', body: '{}' });
+      setCopyStatus('');
+      setNewKey(result.key);
+    }, 'Key rotated');
+  }
+
+  function deleteService(service: Service) {
+    if (!window.confirm('Delete ' + service.name + ' and all its request logs and incidents?')) return;
+    void mutate(async () => {
+      await request('/api/services/' + service.id, { method: 'DELETE' });
+      if (monitorId === service.id) setMonitorId('');
+      if (serviceId === service.id) setServiceId('');
+      if (services.items.length === 1) setCursors(history => history.slice(0, -1));
+    }, 'Service deleted');
+  }
+
+  const acknowledge = (id: string) => void mutate(() => request('/api/incidents/' + id + '/acknowledge', { method: 'PATCH', body: '{}' }), 'Incident acknowledged');
+
+  if (checking) return <main className="session-loading"><Brand/><p role="status">Checking session…</p></main>;
+
+  if (!account) return <main className="auth-layout">
+    <section className="auth-main">
+      <Brand/>
+      <div className="auth-card">
+        <h1>{authMode === 'signin' ? 'Sign in to Pulseboard' : 'Create your account'}</h1>
+        <p>{authMode === 'signin' ? 'Access your monitoring workspace.' : 'Set up your Pulseboard monitoring workspace.'}</p>
+        <form onSubmit={event => void authenticate(event)}>
+          {actionError && <div className="inline-error" role="alert">{actionError}</div>}
+          <label>Email<input type="email" autoComplete="username" placeholder="you@example.com" required value={email} onChange={event => setEmail(event.target.value)}/></label>
+          <label>Password<input type="password" autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} placeholder="Enter your password" minLength={authMode === 'signup' ? 12 : undefined} required value={password} onChange={event => setPassword(event.target.value)}/></label>
+          {authMode === 'signup' && <p className="auth-help">Use at least 12 characters.</p>}
+          <button className="button primary" type="submit" disabled={saving}>{saving ? 'Please wait…' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button>
+        </form>
+        {signupEnabled && <button type="button" className="text-button auth-switch" disabled={saving} onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setActionError(''); setPassword(''); }}>{authMode === 'signin' ? 'Create an account' : 'Already have an account? Sign in'}</button>}
+        <div className="auth-demo"><button className="button" onClick={startDemo} disabled={saving}><FlaskConical size={17}/> Explore demo workspace</button></div>
+      </div>
+    </section>
+    <AuthArtwork/>
+  </main>;
+
+  const online = connected ? 'online' : loadError ? 'offline' : 'loading';
+  const ConnectionIcon = connectionIcons[online];
+  const page = view === 'Services' ? services : view === 'Request logs' ? logs : incidents;
+  const nextCursor = page.nextCursor;
+  const visibleServices = serviceId ? options.filter(service => service.id === serviceId) : options;
+  const currentAlerts = overview?.openIncidents;
+  const letters = account.split('@')[0].replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase() || 'PB';
+
+  return <div className="shell">
+    <a className="skip-link" href="#workspace">Skip to workspace</a>
+    <aside className="sidebar">
+      <Brand/>
+      <nav aria-label="Main navigation">
+        {views.map(item => {
+          const Icon = workspaceIcons[item];
+          return <button className={item === view ? 'nav-item selected' : 'nav-item'} aria-current={item === view ? 'page' : undefined} key={item} onClick={() => navigate(item)}><Icon size={18}/><span>{item}</span></button>;
+        })}
+      </nav>
+      <div className="account">
+        <div className="account-info"><span className="avatar">{letters}</span><div><strong>{demo ? 'Demo workspace' : 'Your workspace'}</strong><small title={demo ? undefined : account}>{demo ? 'Sample data' : account}</small></div></div>
+        <button className="sign-out" onClick={() => void logout()} disabled={saving} aria-label={demo ? 'Exit demo' : 'Sign out'} title={demo ? 'Exit demo' : 'Sign out'}><LogOut size={18}/></button>
+      </div>
+    </aside>
+    <div className="workspace-shell">
+      <header className="topbar">
+        <div className="breadcrumbs"><Layers3 size={16}/><span>Workspace</span><span className="breadcrumb-divider" aria-hidden="true">/</span><strong>{view}</strong></div>
+        <div className="top-actions">
+          <span role="status" className={'connection connection-' + (demo ? 'demo' : online)}>{demo ? <FlaskConical size={15}/> : <ConnectionIcon size={15}/>}<span>{demo ? 'Demo workspace' : connected ? 'Connected to API' : loadError ? 'API unavailable' : 'Connecting…'}</span></span>
+          <button className="button refresh-button" onClick={reload} disabled={busy} aria-label="Refresh data"><RefreshCw size={15} className={busy ? 'spinning' : undefined}/><span>Refresh</span></button>
+        </div>
+      </header>
+
+      <main className="content" id="workspace" tabIndex={-1}>
+        <div className="page-heading">
+          <div><h1>{view === 'Overview' ? 'API Overview' : view}</h1><p>{descriptions[view]}</p></div>
+          <button className="button primary" onClick={() => openServiceForm()}><Plus size={18}/> Add service</button>
+        </div>
+
+        {loadError && <div className="message message-error" role="alert"><CircleAlert size={19}/><span>{loadError}</span><button className="button button-small" onClick={reload}>Retry</button>{loadError.includes('Session expired') && <button className="button button-small" onClick={() => void logout()}>Sign in again</button>}</div>}
+        {actionError && !showForm && <div className="message message-error" role="alert"><CircleAlert size={19}/><span>{actionError}</span><button className="button icon-button" aria-label="Dismiss error" onClick={() => setActionError('')}><X size={16}/></button></div>}
+        {notice && <div className="message message-success" role="status"><CircleCheck size={19}/><span>{notice}</span><button className="button icon-button" aria-label="Dismiss notification" onClick={() => setNotice('')}><X size={16}/></button></div>}
+
+        <div className="toolbar">
+          <div className="filters">
+            {(view === 'Overview' || view === 'Request logs') && <SelectControl icon={CalendarDays} label="Time range" value={range} onChange={value => { setRange(value as Range); setCursors([]); }}>{Object.entries(ranges).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SelectControl>}
+            {view !== 'Services' && <SelectControl icon={Layers3} label="Service filter" value={serviceId} onChange={value => { setServiceId(value); setCursors([]); }}><option value="">All services</option>{options.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</SelectControl>}
+            {(view === 'Services' || view === 'Request logs') && <div className="filter-control search-control"><Search size={17}/><input aria-label="Search" value={search} onChange={event => { setSearch(event.target.value); setCursors([]); }} placeholder={view === 'Services' ? 'Search services' : 'Search request paths'} maxLength={100}/></div>}
+            {view === 'Request logs' && <SelectControl icon={Activity} label="Request type" value={requestStatus} onChange={value => { setRequestStatus(value); setCursors([]); }}><option value="all">All requests</option><option value="errors">Errors</option><option value="checks">Endpoint checks</option></SelectControl>}
+            {view === 'Incidents' && <SelectControl icon={CircleAlert} label="Incident status" value={openOnly ? 'open' : 'all'} onChange={value => { setOpenOnly(value === 'open'); setCursors([]); }}><option value="all">All incidents</option><option value="open">Open incidents</option></SelectControl>}
+          </div>
+          {view === 'Overview' && lastUpdated && <p className="updated">{demo ? 'Sample telemetry' : 'Updated ' + new Date(lastUpdated).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</p>}
+        </div>
+
+        {view === 'Overview' && <>
+          <OverviewStats data={overview} range={range}/>
+          <div className="overview-grid">
+            <section className="panel chart-panel" aria-label="Request performance">
+              <header className="panel-head chart-head">
+                <div><h2>Request performance</h2><p>{metric === 'latency' ? 'Average response time over the selected range' : 'Requests per time bucket over the selected range'}</p></div>
+                <div className="segments" role="group" aria-label="Chart metric"><button onClick={() => setMetric('latency')} aria-pressed={metric === 'latency'}>Latency</button><button onClick={() => setMetric('requests')} aria-pressed={metric === 'requests'}>Volume</button></div>
+              </header>
+              <div className="chart-wrap">{overview?.chart.length
+                ? <Suspense fallback={<Empty icon={ChartNoAxesCombined} title="Loading chart…"/>}><LatencyChart points={overview.chart} range={range} metric={metric}/></Suspense>
+                : <Empty icon={ChartNoAxesCombined} title={busy && !overview ? 'Loading request data…' : 'No requests in this time range.'}>{!(busy && !overview) && 'Request activity appears as telemetry arrives.'}</Empty>}
+              </div>
+              <div className="chart-foot">
+                {metric === 'latency'
+                  ? <><span><i/> Average latency</span><span><b>P95</b> {overview?.totalRequests ? formatNumber(overview.recentP95Ms) + ' ms' : '—'}</span><span><b>P99</b> {overview?.totalRequests ? formatNumber(overview.recentP99Ms) + ' ms' : '—'}</span></>
+                  : <><span><i/> Request volume</span><span><b>Total</b> {overview ? formatNumber(overview.totalRequests) : '—'}</span></>}
+              </div>
+            </section>
+            <ServiceHealth services={visibleServices} total={overview?.services ?? visibleServices.length} onView={() => navigate('Services')} onAdd={() => openServiceForm()} busy={busy}/>
+          </div>
+          <IncidentTable incidents={incidents.items.filter(incident => !incident.resolvedAt)} title="Open incidents" subtitle={currentAlerts === undefined ? 'Endpoint monitoring alerts' : formatNumber(currentAlerts) + (currentAlerts === 1 ? ' active alert' : ' active alerts')} busy={busy} saving={saving} onAcknowledge={acknowledge} onView={() => navigate('Incidents')}/>
+          {!demo && <details className="instrumentation"><summary>Dashboard instrumentation</summary><label>Track dashboard requests under
+            <select value={monitorId} onChange={event => setMonitorId(event.target.value)}><option value="">Off</option>{options.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select>
+          </label></details>}
+        </>}
+
+        {view === 'Services' && <section className="panel" aria-label="Monitored services">
+          <header className="panel-head"><div><h2>Monitored services</h2><p>Endpoint status and monitoring controls</p></div></header>
+          {services.items.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Services table"><table>
+            <thead><tr><th>Service</th><th>Status</th><th>Last checked</th><th>Actions</th></tr></thead>
+            <tbody>{services.items.map(service => {
+              const status = serviceState(service);
+              return <tr key={service.id}>
+                <td><div className="table-identity"><span className="service-icon"><Server size={17}/></span><div><strong>{service.name}</strong><small>{service.endpoint}</small></div></div></td>
+                <td><Badge tone={status.tone}>{status.label}</Badge></td>
+                <td className="date-cell">{service.lastCheckedAt ? formatDate(service.lastCheckedAt) : 'Never'}</td>
+                <td><div className="row-actions">
+                  <button className="button button-small" disabled={saving} onClick={() => openServiceForm(service)}>Edit</button>
+                  <button className="button button-small" disabled={saving || !service.monitoringEnabled} onClick={() => void mutate(() => request('/api/services/' + service.id + '/check', { method: 'POST', body: '{}' }), demo ? 'Sample check complete' : 'Check requested; scheduled checks respect the interval')}>Check</button>
+                  <button className="button button-small" disabled={saving} onClick={() => rotateKey(service)}>Rotate key</button>
+                  <button className="button button-small button-danger" disabled={saving} onClick={() => deleteService(service)}>Delete</button>
+                </div></td>
+              </tr>;
+            })}</tbody>
+          </table></div> : <Empty icon={Server} title={busy ? 'Loading services…' : search ? 'No services match your search.' : 'No services found. Add a service to get started.'}/>}
+        </section>}
+
+        {view === 'Request logs' && <section className="panel" aria-label="Recorded requests">
+          <header className="panel-head"><div><h2>Recorded requests</h2><p>Application telemetry and endpoint checks</p></div></header>
+          {logs.items.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Requests table"><table>
+            <thead><tr><th>Method</th><th>Path</th><th>Service</th><th>Status</th><th>Latency</th><th>Time</th></tr></thead>
+            <tbody>{logs.items.map(log => <tr key={log.id}>
+              <td><code className="method">{log.method}</code></td><td className="request-path">{log.path}</td><td>{log.service.name}</td>
+              <td><Badge tone={log.statusCode === 0 || log.statusCode >= 400 ? 'bad' : 'good'}>{log.statusCode || 'Network error'}</Badge></td><td className="date-cell">{formatNumber(log.durationMs)} ms</td><td className="date-cell">{formatDate(log.createdAt)}</td>
+            </tr>)}</tbody>
+          </table></div> : <Empty icon={Activity} title={busy ? 'Loading requests…' : 'No recorded requests match these filters.'}/>}
+        </section>}
+
+        {view === 'Incidents' && <IncidentTable incidents={incidents.items} title="Incident history" subtitle={openOnly ? 'Open alerts' : 'Open and resolved alerts'} busy={busy} saving={saving} onAcknowledge={acknowledge}/>}
+        {view !== 'Overview' && (cursor || nextCursor) && <div className="pagination">
+          <span>Page {cursors.length + 1}</span>
+          <div><button className="button" disabled={!cursor || busy} onClick={() => setCursors([])}>First page</button><button className="button" disabled={!cursor || busy} onClick={() => setCursors(history => history.slice(0, -1))}>Previous</button><button className="button" disabled={!nextCursor || busy} onClick={() => { if (nextCursor) setCursors(history => [...history, nextCursor]); }}>Next page</button></div>
+        </div>}
+      </main>
+    </div>
+
+    {showForm && <Dialog title={editing ? 'Edit service' : 'Add service'} description={editing ? 'Update the endpoint and its monitoring settings.' : 'Connect an endpoint to your monitoring workspace.'} onClose={closeServiceForm} busy={saving}>
+      <form className="dialog-body service-form" onSubmit={event => void saveService(event)}>
+        {actionError && <div className="inline-error" role="alert">{actionError}</div>}
+        <label>Service name<input autoFocus required minLength={2} maxLength={80} placeholder="Payments API" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })}/></label>
+        <label>Endpoint URL<input type="url" required maxLength={500} placeholder="https://api.example.com/health" value={form.endpoint} onChange={event => setForm({ ...form, endpoint: event.target.value })}/></label>
+        <label className="checkbox"><input type="checkbox" checked={form.monitoringEnabled} onChange={event => setForm({ ...form, monitoringEnabled: event.target.checked })}/> Enable endpoint checks</label>
+        <div className="form-grid">
+          <label>Check interval (seconds)<input type="number" min={30} max={86400} required value={form.intervalSeconds} onChange={event => setForm({ ...form, intervalSeconds: event.target.valueAsNumber })}/></label>
+          <label>Latency alert (ms)<input type="number" min={50} max={60000} required value={form.latencyThresholdMs} onChange={event => setForm({ ...form, latencyThresholdMs: event.target.valueAsNumber })}/></label>
+        </div>
+        <div className="dialog-actions"><button type="button" className="button" onClick={closeServiceForm} disabled={saving}>Cancel</button><button className="button primary" disabled={saving}>{saving ? 'Saving…' : 'Save service'}</button></div>
+      </form>
+    </Dialog>}
+    {newKey && <Dialog title="Save your ingestion key" description={demo ? 'Sample key for previewing the rotation workflow.' : 'This key is shown once. Store it somewhere secure.'} onClose={() => setNewKey(null)}>
+      <KeyContent value={newKey} status={copyStatus} onClose={() => setNewKey(null)} onCopy={() => void (async () => {
+        try { await navigator.clipboard.writeText(newKey); setCopyStatus('Key copied.'); }
+        catch { setCopyStatus('Clipboard unavailable. Select the key to copy it manually.'); }
+      })()}/>
+    </Dialog>}
+  </div>;
 }
-function Stat({ label, value }: { label: string; value?: string | number }) { return <div className="stat"><div className="stat-top">{label}</div><div className="stat-value">{value ?? '—'}</div></div>; }
+
+function SelectControl({ icon: Icon, label, value, onChange, children }: { icon: typeof Activity; label: string; value: string; onChange: (value: string) => void; children: ReactNode }) {
+  return <div className="filter-control select-control"><Icon size={16}/><select aria-label={label} value={value} onChange={event => onChange(event.target.value)}>{children}</select><ChevronDown className="select-chevron" size={15}/></div>;
+}

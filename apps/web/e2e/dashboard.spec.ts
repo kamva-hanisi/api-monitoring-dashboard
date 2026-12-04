@@ -1,6 +1,37 @@
 import { test, expect } from '@playwright/test';
 const API = 'http://127.0.0.1:4400';
 const credentials = () => ({ email: process.env.E2E_EMAIL!, password: process.env.E2E_PASSWORD! });
+test('demo supports chart and service workflows without the API', async ({ page }) => {
+  const apiCalls: string[] = [];
+  await page.route('**/api/**', route => {
+    apiCalls.push(route.request().url());
+    return route.abort();
+  });
+  await page.route('https://fonts.googleapis.com/**', route => route.abort());
+  await page.goto('/?demo=1', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'API Overview' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Service health' }).getByText('Identity Service')).toBeVisible();
+  await page.getByRole('button', { name: 'Volume', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Volume', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByLabel('Service filter').selectOption('identity');
+  await expect(page.getByRole('region', { name: 'Service health' }).getByText('API Gateway')).toHaveCount(0);
+  await page.getByRole('navigation').getByRole('button', { name: 'Services', exact: true }).click();
+  await page.getByRole('button', { name: 'Add service' }).click();
+  await page.getByLabel('Service name').fill('Demo status API');
+  await page.getByLabel('Endpoint URL').fill('https://status.example.com/health');
+  await page.getByRole('button', { name: 'Save service' }).click();
+  const service = page.getByRole('row').filter({ hasText: 'Demo status API' });
+  await expect(service).toBeVisible();
+  await service.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Service name').fill('Updated demo API');
+  await page.getByRole('button', { name: 'Save service' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Updated demo API' })).toBeVisible();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('navigation').getByRole('button', { name: 'Services', exact: true }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Updated demo API' })).toHaveCount(0);
+  expect(apiCalls).toEqual([]);
+});
+
 test('self-service sign-up creates a session, then permits sign-in again', async ({ page }) => {
   const email = `signup-${Date.now()}@pulseboard.local`;
   const password = 'correct horse battery staple';

@@ -2,6 +2,16 @@
 
 A React/TypeScript dashboard, Express API, PostgreSQL datastore, and TypeScript request SDK for monitoring public HTTP endpoints and recorded application traffic.
 
+## Try the demo
+
+```powershell
+npm ci
+npm run build -w @monitor/sdk
+npm run dev -w @monitor/web
+```
+
+Open `http://localhost:5173/?demo=1` to explore the overview, service controls, request filters, and incident workflows using sample telemetry. Demo edits reset when you reload or exit the workspace. The demo uses browser memory and needs no API or database.
+
 ## Local setup (PowerShell)
 
 Requires Node 22, npm, and Docker Desktop.
@@ -23,14 +33,14 @@ npm run dev
 
 Open http://localhost:5173 and sign in. The API uses port 4000 and PostgreSQL uses host port 5433. Both bind to loopback by default. Keep the same hostname (localhost) for the browser and VITE_API_URL so SameSite cookies work.
 
-Provisioning can create additional accounts or reset an account password; it revokes that account's sessions. There is no public registration endpoint. To claim existing unowned services during an upgrade, set CLAIM_LEGACY_SERVICES=true when provisioning the intended owner, then remove that flag.
+Provisioning creates accounts or resets passwords and revokes existing sessions for the affected account. Set `ALLOW_SIGNUP=true` if visitors should be able to register from the sign-in page. To claim existing unowned services during an upgrade, set `CLAIM_LEGACY_SERVICES=true` when provisioning the intended owner, then remove that flag.
 
 ## Features
 
 - Password accounts with salted scrypt hashes, expiring/revocable HttpOnly sessions, and per-account service ownership.
 - Per-service ingestion keys, displayed once on rotation; only hashes are stored.
 - Service creation/editing/deletion and paginated service/request/incident views.
-- Service and time-range filtering, request-path search, error/check filters, timestamp charts, and percentiles across the selected range.
+- Service and time-range filtering, request-path search, error and check filters, interactive latency and volume charts, and percentiles across the selected range.
 - Opt-in public endpoint checks, configurable intervals and latency thresholds, check availability, downtime/latency incidents, acknowledgement, and automatic recovery.
 - Optional instrumentation of dashboard requests, separate from scheduled endpoint checks.
 - Rate limits, JSON body limits, origin checks, bounded queries, configurable retention, structured request logs, and request IDs.
@@ -45,11 +55,12 @@ Provisioning can create additional accounts or reset an account password; it rev
 npm run typecheck
 npm test
 npm run build
+npm exec -w @monitor/web -- playwright install chromium
 npm run test:e2e -w @monitor/web
 npm run benchmark
 ```
 
-The E2E runner creates a unique local PostgreSQL schema, seeds two test accounts, starts API/Vite on ports 4400/5174, exercises real database writes and isolation, then removes that schema. It never reuses application records. Windows may need permission to stop test child processes. A forced termination can leave a temporary e2e_ or benchmark_ schema behind.
+The E2E runner creates a unique local PostgreSQL schema, seeds two test accounts, starts API/Vite on ports 4400/5174, exercises real database writes and isolation, then removes that schema. It never reuses application records. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to use an existing Chromium browser. Windows may need permission to stop test child processes. A forced termination can leave a temporary e2e_ or benchmark_ schema behind.
 
 Benchmarks run against a separate schema and API port 4401, with session authentication and rate limits enabled. JSON reports include per-request samples, environment, and query plans under docs/benchmarks. Workload changes prevent direct comparison with the earlier unauthenticated baseline.
 
@@ -57,7 +68,7 @@ Benchmarks run against a separate schema and API port 4401, with session authent
 
 Enable endpoint checks in a service's form. The API worker claims due checks across processes, checks up to four endpoints concurrently, and records CHECK metrics. It runs every five seconds; configured intervals are a minimum, not a scheduling SLA. Checks require public IPv4 HTTP(S) targets on ports 80/443, pin validated DNS results, do not follow redirects, and stop after response headers. IPv6-only/private targets are intentionally unsupported.
 
-The Incidents page and Overview open-alert table provide in-app notifications. They do not send email, SMS, or chat messages. Availability is successful checks divided by all checks in the chosen time window; it is not a continuously measured uptime SLA. Requests returning 0 or HTTP 400+ count as errors.
+The Incidents page and Overview provide in-app alerts. Set `ALERT_WEBHOOK_URL` to send incident-opened and incident-resolved events to a public HTTPS relay. Availability measures the percentage of successful checks in the chosen time window. Requests returning 0 or HTTP 400+ count as errors.
 
 The worker retains request logs and resolved incidents for RETENTION_DAYS (default 30), deleting request logs in batches of 5,000. Open incidents stay available. Disable the worker with MONITOR_WORKER=false when running controlled benchmarks/tests. In-process scheduling is suitable for modest deployments; use a dedicated queue/worker for larger installations.
 
