@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { Activity, CalendarDays, ChartNoAxesCombined, ChevronDown, CircleAlert, CircleCheck, Download, FlaskConical, Layers3, LogOut, Pause, Play, Plus, RefreshCw, Search, Server, X } from 'lucide-react';
 import { createDemoRequest, demoEmail } from './demo';
 import ReliabilityReport from './ReliabilityReport';
@@ -18,6 +18,12 @@ const descriptions: Record<View, string> = {
   Incidents: 'Review alerts, acknowledge issues, and track recoveries.',
 };
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Try again.';
+const authPaths = { signin: '/sign-in', signup: '/sign-up' } as const;
+type AuthMode = keyof typeof authPaths;
+
+function authModeFromLocation(): AuthMode {
+  return window.location.pathname.replace(/\/+$/, '') === authPaths.signup ? 'signup' : 'signin';
+}
 
 function logQuery(range: Range, serviceId: string, search: string, status: string, cursor?: string) {
   return new URLSearchParams({ range, search, status, ...(serviceId ? { serviceId } : {}), ...(cursor ? { cursor } : {}) });
@@ -28,7 +34,7 @@ export default function App() {
   const [user, setUser] = useState<string | null>(null);
   const [checking, setChecking] = useState(!demo);
   const [signupEnabled, setSignupEnabled] = useState(false);
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [authMode, setAuthMode] = useState(authModeFromLocation);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [view, setView] = useState<View>('Overview');
@@ -69,6 +75,37 @@ export default function App() {
   const account = demo ? demoEmail : user;
   const cursor = cursors.at(-1);
   const reload = () => setRefresh(value => value + 1);
+
+  useEffect(() => {
+    function syncAuthLocation() {
+      const url = new URL(window.location.href);
+      const path = url.pathname.replace(/\/+$/, '');
+      if (account && !demo && (path === authPaths.signin || path === authPaths.signup)) {
+        url.pathname = '/';
+        window.history.replaceState(null, '', url);
+      } else if (!account && !checking && !path) {
+        url.pathname = authPaths.signin;
+        window.history.replaceState(null, '', url);
+      }
+      if (!account) setAuthMode(authModeFromLocation());
+    }
+
+    function restoreAuthPage() {
+      syncAuthLocation();
+      if (!account) {
+        setPassword('');
+        setActionError('');
+      }
+    }
+
+    syncAuthLocation();
+    window.addEventListener('popstate', restoreAuthPage);
+    return () => window.removeEventListener('popstate', restoreAuthPage);
+  }, [account, checking, demo]);
+
+  useEffect(() => {
+    document.title = account || checking ? 'Pulseboard | API Monitoring' : `${authMode === 'signup' ? 'Sign up' : 'Sign in'} | Pulseboard`;
+  }, [account, authMode, checking]);
 
   useEffect(() => () => exportController.current?.abort(), []);
 
@@ -175,6 +212,16 @@ export default function App() {
     setDemo(() => createDemoRequest());
   }
 
+  function openAuthPage(event: MouseEvent<HTMLAnchorElement>, mode: AuthMode) {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (saving) return;
+    window.history.pushState(null, '', authPaths[mode]);
+    setAuthMode(mode);
+    setActionError('');
+    setPassword('');
+  }
+
   async function authenticate(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
@@ -195,12 +242,10 @@ export default function App() {
         if (!(error instanceof ApiError && error.status === 401)) { setActionError(messageOf(error)); return; }
       }
     } else {
-      const url = new URL(window.location.href);
-      url.searchParams.delete('demo');
-      window.history.replaceState(null, '', url);
       setChecking(true);
       setDemo(null);
     }
+    window.history.replaceState(null, '', authPaths.signin);
     resetWorkspace();
     setUser(null);
     setAuthMode('signin');
@@ -324,20 +369,22 @@ export default function App() {
 
   if (checking) return <main className="session-loading"><Brand/><p role="status">Checking session…</p></main>;
 
+  const signupUnavailable = authMode === 'signup' && !signupEnabled;
   if (!account) return <main className="auth-layout">
     <section className="auth-main">
       <Brand/>
       <div className="auth-card">
-        <h1>{authMode === 'signin' ? 'Sign in to Pulseboard' : 'Create your account'}</h1>
-        <p>{authMode === 'signin' ? 'Access your monitoring workspace.' : 'Set up your Pulseboard monitoring workspace.'}</p>
-        <form onSubmit={event => void authenticate(event)}>
+        <h1>{authMode === 'signin' ? 'Sign in to Pulseboard' : signupUnavailable ? 'Sign-up unavailable' : 'Create your account'}</h1>
+        <p>{authMode === 'signin' ? 'Access your monitoring workspace.' : signupUnavailable ? 'Contact your workspace administrator for an account.' : 'Set up your Pulseboard monitoring workspace.'}</p>
+        {!signupUnavailable && <form onSubmit={event => void authenticate(event)}>
           {actionError && <div className="inline-error" role="alert">{actionError}</div>}
           <label>Email<input type="email" autoComplete="username" placeholder="you@example.com" required value={email} onChange={event => setEmail(event.target.value)}/></label>
           <label>Password<input type="password" autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} placeholder="Enter your password" minLength={authMode === 'signup' ? 12 : undefined} required value={password} onChange={event => setPassword(event.target.value)}/></label>
           {authMode === 'signup' && <p className="auth-help">Use at least 12 characters.</p>}
           <button className="button primary" type="submit" disabled={saving}>{saving ? 'Please wait…' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button>
-        </form>
-        {signupEnabled && <button type="button" className="text-button auth-switch" disabled={saving} onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setActionError(''); setPassword(''); }}>{authMode === 'signin' ? 'Create an account' : 'Already have an account? Sign in'}</button>}
+        </form>}
+        {authMode === 'signin' && signupEnabled && <a href={authPaths.signup} className="text-button auth-switch" onClick={event => openAuthPage(event, 'signup')}>Create an account</a>}
+        {authMode === 'signup' && <a href={authPaths.signin} className="text-button auth-switch" onClick={event => openAuthPage(event, 'signin')}>{signupUnavailable ? 'Back to sign in' : 'Already have an account? Sign in'}</a>}
         <div className="auth-demo"><button className="button" onClick={startDemo} disabled={saving}><FlaskConical size={17}/> Explore demo workspace</button></div>
       </div>
     </section>

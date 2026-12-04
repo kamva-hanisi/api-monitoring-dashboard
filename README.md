@@ -6,8 +6,7 @@ A React/TypeScript dashboard, Express API, PostgreSQL datastore, and TypeScript 
 
 ```powershell
 npm ci
-npm run build -w @monitor/sdk
-npm run dev -w @monitor/web
+npm run dev:web
 ```
 
 Open `http://localhost:5173/?demo=1` to explore the dashboard, availability targets, filtered CSV exports, and incident workflows using sample telemetry. Demo edits reset when you reload or exit the workspace. The demo uses browser memory and needs no API or database.
@@ -31,9 +30,11 @@ npm run user:provision -w @monitor/api
 npm run dev
 ```
 
-Open http://localhost:5173 and sign in. The API uses port 4000 and PostgreSQL uses host port 5433. Both bind to loopback by default. Keep the same hostname (localhost) for the browser and VITE_API_URL so SameSite cookies work.
+To start the services separately, run `npm run dev:api` and `npm run dev:web` in two terminals from the project root.
 
-Provisioning creates accounts or resets passwords and revokes existing sessions for the affected account. Set `ALLOW_SIGNUP=true` if visitors should be able to register from the sign-in page. To claim existing unowned services during an upgrade, set `CLAIM_LEGACY_SERVICES=true` when provisioning the intended owner, then remove that flag.
+Open `http://localhost:5173/sign-in` to sign in or `http://localhost:5173/sign-up` to register when self-service sign-up is enabled. The API uses port 4000 and PostgreSQL uses host port 5433. Both bind to loopback by default. Keep the same hostname (localhost) for the browser and VITE_API_URL so SameSite cookies work.
+
+Provisioning creates accounts or resets passwords and revokes existing sessions for the affected account. Set `ALLOW_SIGNUP=true` to let visitors register on the sign-up page. To claim existing unowned services during an upgrade, set `CLAIM_LEGACY_SERVICES=true` when provisioning the intended owner, then remove that flag.
 
 ## Features
 

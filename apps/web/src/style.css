@@ -253,7 +253,7 @@ dialog::backdrop { background: #10291f80; backdrop-filter: blur(3px); }
 .auth-card form { margin-top: 25px; }
 .auth-card form .primary { min-height: 44px; }
 .auth-help { font-size: .8125rem; margin-top: -6px; }
-.auth-switch { margin-top: 14px; }
+.auth-switch { display: inline-block; margin-top: 14px; text-decoration: none; }
 .auth-demo { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line); }
 .auth-demo .button { width: 100%; }
 .auth-art {

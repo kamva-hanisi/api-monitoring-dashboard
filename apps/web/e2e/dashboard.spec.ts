@@ -53,13 +53,21 @@ test('demo supports chart and service workflows without the API', async ({ page 
 test('self-service sign-up creates a session, then permits sign-in again', async ({ page }) => {
   const email = `signup-${Date.now()}@pulseboard.local`;
   const password = 'correct horse battery staple';
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Create an account' }).click();
+  await page.goto('/sign-in', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('link', { name: 'Create an account' }).click();
+  await expect(page).toHaveURL(/\/sign-up$/);
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Sign in to Pulseboard' })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByRole('heading', { name: 'API Overview' })).toBeVisible();
+  await expect(page).toHaveURL(new URL('/', page.url()).href);
   await page.getByRole('button', { name: 'Sign out', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/sign-in$/);
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
