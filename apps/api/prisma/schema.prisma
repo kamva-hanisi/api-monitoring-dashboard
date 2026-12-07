@@ -16,12 +16,18 @@ model Service {
   monitoringEnabled Boolean @default(false)
   intervalSeconds Int @default(60)
   latencyThresholdMs Int @default(1000)
+  expectedStatusCode Int?
+  failureThreshold Int @default(1)
+  consecutiveFailures Int @default(0)
   availabilityTargetBps Int @default(9990)
   lastCheckedAt DateTime?
   nextCheckAt DateTime @default(now())
   incidents Incident[]
   createdAt DateTime @default(now())
   requests  RequestLog[]
+  maintenance MaintenanceWindow[]
+  alertDestinations AlertDestination[]
+  publicPages StatusPageService[]
   @@index([ownerId, createdAt])
   @@unique([ownerId, name])
   @@index([monitoringEnabled, nextCheckAt])
@@ -34,6 +40,7 @@ model RequestLog {
   path       String
   statusCode Int
   durationMs Int
+  checkSucceeded Boolean?
   createdAt  DateTime @default(now())
   @@index([createdAt])
   @@index([serviceId, createdAt])
@@ -43,9 +50,17 @@ model User {
   id String @id @default(cuid())
   email String @unique
   passwordHash String
+  emailVerifiedAt DateTime?
   createdAt DateTime @default(now())
   services Service[]
   sessions Session[]
+  accountTokens AccountToken[]
+  ownedMemberships WorkspaceMembership[] @relation("WorkspaceOwner")
+  memberships WorkspaceMembership[] @relation("WorkspaceMember")
+  invitations WorkspaceInvitation[]
+  alertDestinations AlertDestination[]
+  statusPage StatusPage?
+  reportSchedule ReliabilitySchedule?
 }
 
 model Session {
@@ -72,15 +87,106 @@ model Incident {
 
 model NotificationDelivery {
   id String @id @default(cuid())
-  incidentId String
-  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  incidentId String?
+  incident Incident? @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  destinationId String?
+  destination AlertDestination? @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+  payload Json?
   event String
   attempts Int @default(0)
   nextAttemptAt DateTime @default(now())
   lockUntil DateTime?
   deliveredAt DateTime?
+  failedAt DateTime?
   lastError String?
   createdAt DateTime @default(now())
   @@index([deliveredAt, nextAttemptAt])
   @@index([lockUntil])
+  @@index([destinationId, createdAt])
+}
+
+model AlertDestination {
+  id String @id @default(cuid())
+  ownerId String
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  serviceId String?
+  service Service? @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  name String
+  url String
+  enabled Boolean @default(true)
+  createdAt DateTime @default(now())
+  deliveries NotificationDelivery[]
+  schedules ReliabilitySchedule[]
+  @@index([ownerId, serviceId])
+}
+
+model MaintenanceWindow {
+  id String @id @default(cuid())
+  serviceId String
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  label String
+  startsAt DateTime
+  endsAt DateTime
+  @@index([serviceId, startsAt, endsAt])
+}
+
+model AccountToken {
+  hash String @id
+  kind String
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  @@index([userId, kind])
+  @@index([expiresAt])
+}
+
+model WorkspaceMembership {
+  ownerId String
+  owner User @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  memberId String
+  member User @relation("WorkspaceMember", fields: [memberId], references: [id], onDelete: Cascade)
+  role String
+  @@id([ownerId, memberId])
+  @@index([memberId])
+}
+
+model WorkspaceInvitation {
+  id String @id @default(cuid())
+  ownerId String
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  email String
+  role String
+  tokenHash String @unique
+  expiresAt DateTime
+  @@unique([ownerId, email])
+  @@index([expiresAt])
+}
+
+model StatusPage {
+  ownerId String @id
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  slug String @unique
+  title String
+  published Boolean @default(false)
+  services StatusPageService[]
+}
+
+model StatusPageService {
+  ownerId String
+  page StatusPage @relation(fields: [ownerId], references: [ownerId], onDelete: Cascade)
+  serviceId String
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  @@id([ownerId, serviceId])
+  @@index([serviceId])
+}
+
+model ReliabilitySchedule {
+  ownerId String @id
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  destinationId String
+  destination AlertDestination @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+  frequency String
+  nextRunAt DateTime
+  @@index([nextRunAt])
+  @@index([destinationId])
 }

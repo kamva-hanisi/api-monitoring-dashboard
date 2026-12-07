@@ -2,6 +2,7 @@ services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    networks: [data]
     environment:
       POSTGRES_USER: monitor
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong database password}
@@ -20,6 +21,7 @@ services:
       target: migrate
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL for the db service}
+    networks: [data]
     depends_on:
       db:
         condition: service_healthy
@@ -30,9 +32,11 @@ services:
       target: api
     restart: unless-stopped
     init: true
+    networks: [edge, data]
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       WEB_ORIGIN: https://${DOMAIN:?Set DOMAIN}
+      TRUST_PROXY_HOPS: '1'
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ALLOW_SIGNUP: ${ALLOW_SIGNUP:-false}
@@ -40,6 +44,8 @@ services:
       RETENTION_DAYS: ${RETENTION_DAYS:-30}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ACCOUNT_EMAIL_RELAY_URL: ${ACCOUNT_EMAIL_RELAY_URL:-}
+      ACCOUNT_EMAIL_RELAY_TOKEN: ${ACCOUNT_EMAIL_RELAY_TOKEN:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -54,6 +60,7 @@ services:
       context: .
       target: web
     restart: unless-stopped
+    networks: [edge]
     environment:
       DOMAIN: ${DOMAIN:?Set DOMAIN}
     ports:
@@ -69,3 +76,7 @@ volumes:
   production_db:
   caddy_data:
   caddy_config:
+networks:
+  edge:
+  data:
+    internal: true

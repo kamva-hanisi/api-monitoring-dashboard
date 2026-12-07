@@ -33,6 +33,8 @@ Create the target directory and scripts subdirectory on the host, place its .env
 
 From the deployment directory, run `sh scripts/backup-db.sh`. This writes a private PostgreSQL custom-format dump under backups/. Schedule it with the host's scheduler and copy encrypted backups off the host. The backup script fails if the dump fails; backup creation alone is not a restore guarantee.
 
+Run `sh scripts/verify-backup.sh backups/<file>.dump` to restore a dump into a uniquely named disposable database and check its account, service, and migration tables. The verification database is removed when the script exits.
+
 Test restore in a separate disposable PostgreSQL database using `pg_restore --no-owner --no-acl -d <empty-restore-database> <backup-file>`. Verify table counts, expected services, and an API pointed only at the restored database. Do not run a restore over the active database without a separately reviewed recovery plan.
 
 ## Rollback
@@ -45,4 +47,4 @@ Keep the previously successful image SHA. For schema-compatible rollback, set IM
 
 Request logs written to stdout contain a generated request ID, method, route template, status, and latency. They exclude cookies, authorization headers, payloads, raw URL queries, and passwords. Protect log storage and set its own retention policy.
 
-Rate limits are per socket IP and per process. Do not blindly enable Express trust proxy; put shared rate limits at the gateway for multiple replicas. Scheduled checks defend against private/reserved IPv4 destinations and DNS rebinding; also restrict outbound network access at the host for defense in depth.
+The production Compose stack trusts its single Caddy hop for client IPs. Keep the API port private and omit `TRUST_PROXY_HOPS` in direct-access deployments. Rate-limit counters are per API process, so use shared gateway limits when running multiple replicas. Scheduled checks and webhooks validate and pin public IPv4 addresses. Restrict outbound network access at the host as well.

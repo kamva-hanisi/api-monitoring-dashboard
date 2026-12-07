@@ -4,7 +4,7 @@ import { formatNumber, type ReliabilityService } from './workspace';
 
 const percent = new Intl.NumberFormat(undefined, { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export default function ReliabilityReport({ services, busy, onEdit }: { services: ReliabilityService[]; busy: boolean; onEdit: (service: ReliabilityService) => void }) {
+export default function ReliabilityReport({ services, busy, onEdit }: { services: ReliabilityService[]; busy: boolean; onEdit?: (service: ReliabilityService) => void }) {
   return <>
     <div className="reliability-guide">
       <span className="tile-icon tile-teal"><Target size={20}/></span>
@@ -13,12 +13,12 @@ export default function ReliabilityReport({ services, busy, onEdit }: { services
       </div>
     </div>
     {services.length ? <section className="reliability-grid" aria-label="Service availability targets">
-      {services.map(service => <ObjectiveCard key={service.id} service={service} onEdit={() => onEdit(service)}/>)}
+      {services.map(service => <ObjectiveCard key={service.id} service={service} onEdit={onEdit ? () => onEdit(service) : undefined}/>)}
     </section> : <section className="panel"><Empty icon={Gauge} title={busy ? 'Loading availability targets…' : 'No services found.'}>{!busy && 'Add a service to track it against an availability target.'}</Empty></section>}
   </>;
 }
 
-function ObjectiveCard({ service, onEdit }: { service: ReliabilityService; onEdit: () => void }) {
+function ObjectiveCard({ service, onEdit }: { service: ReliabilityService; onEdit?: () => void }) {
   const { name, totalChecks, failedChecks, availabilityTargetBps } = service;
   const allowed = Math.floor(totalChecks * (10000 - availabilityTargetBps) / 10000);
   const remaining = Math.max(0, allowed - failedChecks);
@@ -36,6 +36,6 @@ function ObjectiveCard({ service, onEdit }: { service: ReliabilityService; onEdi
     <div className="objective-budget"><div><strong>Error budget</strong><span>{!totalChecks ? 'Awaiting samples' : !allowed ? 'Zero failures allowed' : `${formatNumber(remaining)} of ${formatNumber(allowed)} remaining`}</span></div>
       {totalChecks > 0 && allowed > 0 && <progress className={meetsTarget ? '' : 'exceeded'} value={budgetUsed} max={100} aria-label={'Error budget used for ' + name}/>}
     </div>
-    <footer className="objective-footer"><span>{totalChecks ? `${formatNumber(failedChecks)} of ${formatNumber(totalChecks)} ${totalChecks === 1 ? 'check' : 'checks'} failed` : 'No checks in this time range'}</span><button className="button button-small" onClick={onEdit}>Edit target</button></footer>
+    <footer className="objective-footer"><span>{totalChecks ? `${formatNumber(failedChecks)} of ${formatNumber(totalChecks)} ${totalChecks === 1 ? 'check' : 'checks'} failed` : 'No checks in this time range'}</span>{onEdit && <button className="button button-small" onClick={onEdit}>Edit target</button>}</footer>
   </article>;
 }

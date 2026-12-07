@@ -27,10 +27,9 @@ Set ADMIN_EMAIL and a unique ADMIN_PASSWORD (12–256 characters) in apps/api/.e
 
 ```powershell
 npm run user:provision -w @monitor/api
-npm run dev
 ```
 
-To start the services separately, run `npm run dev:api` and `npm run dev:web` in two terminals from the project root.
+Run `npm run dev:api` in one terminal and `npm run dev:web` in another, both from the project root.
 
 Open `http://localhost:5173/sign-in` to sign in or `http://localhost:5173/sign-up` to register when self-service sign-up is enabled. The API uses port 4000 and PostgreSQL uses host port 5433. Both bind to loopback by default. Keep the same hostname (localhost) for the browser and VITE_API_URL so SameSite cookies work.
 
@@ -47,6 +46,10 @@ Provisioning creates accounts or resets passwords and revokes existing sessions 
 - Per-service availability targets and error budgets based on endpoint check results.
 - Filtered CSV export of the latest 1,000 matching requests and pausable automatic refresh for live workspaces.
 - Opt-in public endpoint checks, configurable intervals and latency thresholds, check availability, downtime/latency incidents, acknowledgement, and automatic recovery.
+- Expected HTTP status, consecutive-failure thresholds, and scheduled maintenance windows.
+- Workspace and service webhook destinations, test alerts, delivery history, and recovery events.
+- Email verification and password recovery through an account email relay, plus signed-in password changes.
+- Shared workspaces with viewer and editor invitations, opt-in public status pages, and daily or weekly reliability reports.
 - Optional instrumentation of dashboard requests, separate from scheduled endpoint checks.
 - Rate limits, JSON body limits, origin checks, bounded queries, configurable retention, structured request logs, and request IDs.
 - Public liveness (/api/health), database readiness (/api/ready), and protected Prometheus metrics (/metrics).
@@ -73,7 +76,11 @@ Benchmarks run against a separate schema and API port 4401, with session authent
 
 Enable endpoint checks in a service's form. The API worker claims due checks across processes, checks up to four endpoints concurrently, and records CHECK metrics. It runs every five seconds; configured intervals are a minimum, not a scheduling SLA. Checks require public IPv4 HTTP(S) targets on ports 80/443, pin validated DNS results, do not follow redirects, and stop after response headers. IPv6-only/private targets are intentionally unsupported.
 
-The Incidents page and Overview provide in-app alerts. Set `ALERT_WEBHOOK_URL` to send incident-opened and incident-resolved events to a public HTTPS relay. Availability measures the percentage of successful checks in the chosen time window. Requests returning 0 or HTTP 400+ count as errors.
+The Incidents page and Overview provide in-app alerts. Set `ALERT_WEBHOOK_URL` to send incident-opened and incident-resolved events to a public HTTPS relay. Availability measures the percentage of successful checks in the chosen time window. Endpoint checks use the service's configured status rule. Recorded application requests returning 0 or HTTP 400+ count as errors.
+
+Open **Settings → Alerts** to register HTTPS webhooks for the workspace or individual services and inspect delivery attempts. The server webhook is the fallback when no matching destination exists. **Maintenance** pauses probes during scheduled windows. **Team** generates invite links for the selected email address. **Publishing** controls which services appear on `/status/<slug>` and when an enabled workspace webhook receives a reliability report.
+
+Set `ACCOUNT_EMAIL_RELAY_URL` and an optional `ACCOUNT_EMAIL_RELAY_TOKEN` to enable account emails. The relay accepts a JSON POST containing `to`, `subject`, and `text`, and acknowledges accepted messages with a successful HTTP status. Use an HTTPS relay in production. Set `WEB_ORIGIN` to the browser origin so account links open the correct frontend.
 
 The Reliability page defaults to the last 30 days. Each service starts with a 99.90% target. Edit it in Reliability to recalculate the error budget for the selected range. The budget is the number of failed endpoint checks allowed at that target, rounded down to a whole check. Apply `npm run db:deploy -w @monitor/api` before starting the updated API against an existing database.
 

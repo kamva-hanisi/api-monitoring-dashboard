@@ -66,5 +66,5 @@ jobs:
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
           trap 'rm -f ~/.ssh/deploy_key' EXIT
           scp -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/deploy_key compose.production.yml "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/compose.production.yml"
-          scp -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/deploy_key scripts/backup-db.sh scripts/deploy.sh "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/scripts/"
+          scp -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/deploy_key scripts/backup-db.sh scripts/verify-backup.sh scripts/deploy.sh "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/scripts/"
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" "cd '$DEPLOY_PATH' && IMAGE_PREFIX='$IMAGE_PREFIX' IMAGE_TAG='$GITHUB_SHA' sh scripts/deploy.sh"

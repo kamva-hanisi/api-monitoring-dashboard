@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Pulseboard API
   version: 0.3.0
-  description: Account-scoped request monitoring and public IPv4 endpoint checks. Cookie-authenticated changes use application/json and a trusted Origin. All list endpoints are bounded.
+  description: Workspace-scoped request monitoring and public IPv4 checks. Use X-Pulseboard-Workspace to select a shared workspace. Cookie-authenticated changes use application/json and a trusted Origin.
 servers:
   - url: http://localhost:4000
 security:
@@ -35,6 +35,8 @@ components:
         intervalSeconds: { type: integer, minimum: 30, maximum: 86400, default: 60 }
         latencyThresholdMs: { type: integer, minimum: 50, maximum: 60000, default: 1000 }
         availabilityTargetBps: { type: integer, minimum: 1, maximum: 10000, default: 9990, description: Basis points of successful endpoint checks }
+        expectedStatusCode: { type: integer, minimum: 200, maximum: 599, nullable: true, description: Null accepts HTTP 2xx and 3xx }
+        failureThreshold: { type: integer, minimum: 1, maximum: 10, default: 1 }
     MetricInput:
       type: object
       required: [serviceId, method, path, statusCode, durationMs]
@@ -81,7 +83,7 @@ paths:
       security: []
       summary: Read public authentication feature availability
       responses:
-        '200': { description: Object containing signupEnabled }
+        '200': { description: Object containing signupEnabled and accountEmailEnabled }
   /api/auth/signup:
     post:
       security: []
@@ -110,10 +112,111 @@ paths:
         '204': { description: Signed out }
   /api/auth/me:
     get:
-      summary: Read signed-in account email
+      summary: Read the signed-in account email and verification date
       responses:
-        '200': { description: Account email }
+        '200': { description: Account email and nullable emailVerifiedAt }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/auth/password/forgot:
+    post:
+      security: []
+      summary: Request a reset email with email in the JSON body
+      responses:
+        '202': { description: Reset request accepted }
+        '503': { description: Account email unavailable }
+  /api/auth/password/reset:
+    post:
+      security: []
+      summary: Set password using the single-use token and password in the JSON body
+      responses:
+        '204': { description: Password changed and prior sessions revoked }
+        '400': { description: Invalid password or expired reset link }
+  /api/auth/email/verify:
+    post:
+      security: []
+      summary: Confirm ownership of the account email with a token in the JSON body
+      responses:
+        '204': { description: Email verified }
+        '400': { description: Invalid or expired link }
+  /api/account/email/verification:
+    post:
+      summary: Send the signed-in account a verification email
+      responses:
+        '202': { description: Email accepted by the relay }
+        '204': { description: Email already verified }
+  /api/account/password:
+    post:
+      summary: Change password with currentPassword and password in the JSON body
+      responses:
+        '204': { description: Password changed and other sessions revoked }
+        '400': { description: Invalid current or new password }
+  /api/workspaces:
+    get:
+      summary: List the personal workspace and shared workspace memberships
+      responses:
+        '200': { description: Workspace identifiers, names, and roles }
+  /api/workspaces/invitations:
+    post:
+      summary: Create an invitation for an email and viewer or editor role
+      responses:
+        '201': { description: Single-use token and expiration date }
+  /api/workspaces/invitations/accept:
+    post:
+      summary: Accept an invitation with a token in the JSON body
+      responses:
+        '200': { description: Shared workspace identifier }
+        '404': { description: Unavailable invitation for the signed-in account }
+  /api/alerts/destinations:
+    get:
+      summary: List webhook destinations with hosts and scopes
+      responses:
+        '200': { description: Destination list with credentials and URL paths omitted }
+    post:
+      summary: Add a public HTTPS destination with name, URL, enabled, and nullable serviceId
+      responses:
+        '201': { description: Destination created by the workspace owner }
+  /api/alerts/destinations/{id}/test:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    post:
+      summary: Queue a test alert for an enabled destination
+      responses:
+        '202': { description: Delivery identifier }
+  /api/alerts/deliveries:
+    get:
+      summary: Read alert and reliability report delivery attempts
+      parameters:
+        - $ref: '#/components/parameters/cursor'
+      responses:
+        '200': { description: Cursor page of deliveries }
+  /api/maintenance:
+    get:
+      summary: List active and scheduled maintenance windows
+      responses:
+        '200': { description: Maintenance window list }
+    post:
+      summary: Schedule maintenance with serviceId, label, startsAt, and endsAt
+      responses:
+        '201': { description: Maintenance scheduled }
+  /api/publication/status-page:
+    put:
+      summary: Save status page title, slug, published flag, and selected serviceIds
+      responses:
+        '200': { description: Publication settings }
+        '409': { description: Public slug already in use }
+  /api/public/status/{slug}:
+    parameters:
+      - { name: slug, in: path, required: true, schema: { type: string } }
+    get:
+      security: []
+      summary: Read published service health and incidents
+      responses:
+        '200': { description: Public status and maintenance summary }
+        '404': { description: Published page not found }
+  /api/publication/report:
+    put:
+      summary: Set daily or weekly frequency and a workspace destinationId
+      responses:
+        '200': { description: Saved reporting schedule }
   /api/services:
     get:
       summary: List owned services by cursor

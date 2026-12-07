@@ -261,6 +261,31 @@ dialog::backdrop { background: #10291f80; backdrop-filter: blur(3px); }
 .auth-help { font-size: .8125rem; margin-top: -6px; }
 .auth-create-account { width: 100%; min-height: 44px; margin-top: 10px; color: var(--accent-deep); border-color: #b6d1c4; text-decoration: none; }
 .auth-switch { display: inline-block; margin-top: 14px; text-decoration: none; }
+.forgot-password { justify-self: end; text-decoration: none; margin-top: -7px; }
+.workspace-picker { display: grid; gap: 6px; padding: 18px 5px; color: var(--muted); font-size: .8125rem; }
+.workspace-picker select { min-width: 0; width: 100%; color: var(--ink); border: 1px solid var(--line); border-radius: 7px; background: #fff; padding: 7px; }
+.settings-layout { display: grid; gap: 15px; min-width: 0; }
+.settings-tabs { width: fit-content; max-width: 100%; flex-wrap: wrap; }
+.settings-panel-body { display: grid; gap: 14px; padding: 0 20px 20px; }
+.settings-form { display: grid; gap: 12px; padding-block: 4px 10px; }
+.settings-form label, .settings-checks { display: grid; gap: 5px; font-size: .875rem; color: var(--muted); font-weight: 700; }
+.settings-form input:not([type="checkbox"]), .settings-form select, .settings-item select { width: 100%; min-width: 0; min-height: 39px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); background: #fff; padding: 8px 10px; }
+.settings-form .auth-password-field input:not([type="checkbox"]) { padding-inline-end: 48px; }
+.settings-form .checkbox { display: flex; align-items: center; overflow-wrap: anywhere; }
+.settings-checks { grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.settings-form > .button, .settings-panel-body > .button { justify-self: start; }
+.settings-list { display: grid; }
+.settings-item { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.settings-item > :first-child { flex: 1; overflow-wrap: anywhere; }
+.settings-item p, .public-status-row p { margin-top: 4px; font-size: .8125rem; }
+.settings-item select { width: auto; }
+.settings-success { color: var(--accent-deep); }
+.settings-invite { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding: 16px; margin-bottom: 14px; }
+.public-status { display: grid; align-content: start; gap: 16px; min-height: 100dvh; max-width: 840px; margin: 0 auto; padding: 42px 20px; }
+.public-status .page-heading { padding-top: 18px; margin-bottom: 0; }
+.public-status-row { display: flex; gap: 12px; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.public-status-row > div { flex: 1; overflow-wrap: anywhere; }
+.settings-empty { padding: 16px 20px; }
 .auth-demo { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line); }
 .auth-demo .button { width: 100%; }
 .auth-art {
@@ -322,7 +347,7 @@ dialog::backdrop { background: #10291f80; backdrop-filter: blur(3px); }
 }
 
 @media (max-width: 460px) {
-  .sidebar nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .sidebar nav { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
   .nav-item { flex-direction: column; gap: 3px; padding: 5px 2px; font-size: .8125rem; text-align: center; white-space: normal; }
   .nav-item span { overflow-wrap: anywhere; }
   .nav-item svg { width: 16px; }

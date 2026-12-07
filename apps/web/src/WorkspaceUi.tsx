@@ -1,9 +1,30 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { Activity, AudioLines, CircleAlert, CircleCheck, CircleHelp, CircleMinus, Clock3, Copy, Database, Gauge, Globe2, KeyRound, Layers3, Radio, Server, Target, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Activity, AudioLines, CircleAlert, CircleCheck, CircleHelp, CircleMinus, Clock3, Copy, Database, Eye, EyeOff, Gauge, Globe2, KeyRound, Layers3, Radio, Server, Settings2, Target, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { formatDate, formatNumber, ranges, type Incident, type Overview, type Range, type Service } from './workspace';
 
 export function Brand() {
   return <div className="brand"><span className="brand-mark"><Activity size={22} strokeWidth={2.5}/></span><span>Pulseboard</span></div>;
+}
+
+export function PasswordField({ label, autoComplete, value, onChange, minLength, placeholder }: {
+  label: string;
+  autoComplete: 'current-password' | 'new-password';
+  value: string;
+  onChange: (value: string) => void;
+  minLength?: number;
+  placeholder?: string;
+}) {
+  const id = useId();
+  const [visible, setVisible] = useState(false);
+  const action = (visible ? 'Hide ' : 'Show ') + label.toLowerCase();
+  const Icon = visible ? EyeOff : Eye;
+  return <div className="auth-password">
+    <label htmlFor={id}>{label}</label>
+    <div className="auth-password-field">
+      <input id={id} type={visible ? 'text' : 'password'} autoComplete={autoComplete} autoCapitalize="none" spellCheck={false} placeholder={placeholder} minLength={minLength} maxLength={256} required value={value} onChange={event => onChange(event.target.value)}/>
+      <button type="button" className="auth-password-toggle" aria-label={action} aria-controls={id} title={action} onClick={() => setVisible(shown => !shown)}><Icon size={18} aria-hidden="true"/></button>
+    </div>
+  </div>;
 }
 
 export function Badge({ tone, children }: { tone: string; children: ReactNode }) {
@@ -43,7 +64,7 @@ export function OverviewStats({ data, range }: { data: Overview | null; range: R
   )}</section>;
 }
 
-export function ServiceHealth({ services, total, onView, onAdd, busy }: { services: Service[]; total: number; onView: () => void; onAdd: () => void; busy: boolean }) {
+export function ServiceHealth({ services, total, onView, onAdd, busy }: { services: Service[]; total: number; onView: () => void; onAdd?: () => void; busy: boolean }) {
   return <section className="panel health-panel" aria-labelledby="service-health">
     <header className="panel-head"><div><h2 id="service-health">Service health</h2><p>{formatNumber(total)} {total === 1 ? 'service' : 'services'}</p></div><span className="tile-icon tile-teal"><Layers3 size={17}/></span></header>
     {services.length ? <ul className="health-list">{services.slice(0, 4).map(service => {
@@ -54,7 +75,7 @@ export function ServiceHealth({ services, total, onView, onAdd, busy }: { servic
         <Badge tone={state.tone}>{state.label}</Badge>
       </li>;
     })}</ul> : <Empty icon={Server} title={busy ? 'Loading services…' : 'No services yet'}>{!busy && 'Add an endpoint to start monitoring.'}</Empty>}
-    <div className="panel-foot"><button className="text-button" onClick={services.length ? onView : onAdd}>{services.length ? 'View all services' : 'Add your first service'}</button></div>
+    {(services.length > 0 || onAdd) && <div className="panel-foot"><button className="text-button" onClick={services.length ? onView : onAdd}>{services.length ? 'View all services' : 'Add your first service'}</button></div>}
   </section>;
 }
 
@@ -114,5 +135,5 @@ export function AuthArtwork() {
   </aside>;
 }
 
-export const workspaceIcons = { Overview: Activity, Services: Layers3, Reliability: Target, 'Request logs': Database, Incidents: CircleAlert };
+export const workspaceIcons = { Overview: Activity, Services: Layers3, Reliability: Target, 'Request logs': Database, Incidents: CircleAlert, Settings: Settings2 };
 export const connectionIcons = { online: CircleCheck, loading: CircleHelp, offline: CircleMinus };
