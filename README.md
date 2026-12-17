@@ -1,15 +1,25 @@
 # Pulseboard
 
-A React/TypeScript dashboard, Express API, PostgreSQL datastore, and TypeScript request SDK for monitoring public HTTP endpoints and recorded application traffic.
+**API monitoring for public endpoints and application traffic.**
+
+Track uptime, latency, and errors in one workspace. Set availability targets, investigate incidents, and send alerts when service health changes.
+
+[Try the demo](#try-the-demo) · [Features](#features) · [Local setup](#local-setup-powershell) · [Deployment guide](docs/deployment.md)
+
+[![Pulseboard API Overview showing request metrics, a latency chart, and service health in the demo workspace](docs/images/pulseboard-overview.png)](docs/images/pulseboard-overview.png)
+
+*Pulseboard’s demo workspace showing sample telemetry. Select the image to view it at full size.*
 
 ## Try the demo
+
+Run from the repository root with Node.js 22 and npm. The demo runs entirely in your browser with sample data.
 
 ```powershell
 npm ci
 npm run dev:web
 ```
 
-Open `http://localhost:5173/?demo=1` to explore the dashboard, availability targets, filtered CSV exports, and incident workflows using sample telemetry. Demo edits reset when you reload or exit the workspace. The demo uses browser memory and needs no API or database.
+Open `http://localhost:5173/?demo=1` to explore the dashboard, availability targets, filtered CSV exports, and incident workflows. Demo edits reset when you reload or exit the workspace.
 
 ## Local setup (PowerShell)
 
@@ -38,6 +48,8 @@ For a different local port pair, set `VITE_WEB_PORT` and `VITE_API_URL` in `apps
 Provisioning creates accounts or resets passwords and revokes existing sessions for the affected account. Set `ALLOW_SIGNUP=true` to let visitors register on the sign-up page. To claim existing unowned services during an upgrade, set `CLAIM_LEGACY_SERVICES=true` when provisioning the intended owner, then remove that flag.
 
 ## Features
+
+Pulseboard uses React and TypeScript for the dashboard, Express and PostgreSQL for the API and datastore, and a TypeScript SDK for recording application requests.
 
 - Password accounts with salted scrypt hashes, expiring/revocable HttpOnly sessions, and per-account service ownership.
 - Per-service ingestion keys, displayed once on rotation; only hashes are stored.
